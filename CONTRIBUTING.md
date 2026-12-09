@@ -70,5 +70,12 @@ docs comes from a real run.
 3. Run the tests, `ruff check` and `ruff format --check`.
 4. Merge to `master`, then tag the merge commit `v<version>` and push the tag.
 
-The release workflow builds the binaries for Linux, macOS and Windows and attaches
-them to the GitHub release for the tag. licencpp is not published on PyPI.
+The release workflow fails unless the tag is `v` plus `__version__` and `CHANGELOG.md`
+has a section for that version. It then builds the sdist and wheel and the binaries
+for Linux (x64 and arm64), macOS (arm64) and Windows (x64), tests each with
+`--version`, and creates the GitHub release from the changelog section with the
+archives (`licencpp-Linux.zip`, `licencpp-Linux-arm64.zip`, `licencpp-macOS.zip`,
+`licencpp-Windows.zip`), the sdist, the wheel, a `SHA256SUMS` file and a build
+provenance attestation. A version with a pre-release segment (`1.0.0rc1`) is marked
+as a pre-release. Run the workflow by hand from the Actions tab for a dry run that
+builds everything and publishes nothing. licencpp is not published on PyPI.
