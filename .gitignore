@@ -1,3 +1,9 @@
 build/
 dist/
 licencpp.spec
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.superpowers/

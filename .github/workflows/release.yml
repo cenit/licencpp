@@ -1,0 +1,171 @@
+name: Release
+
+# A tag push publishes a GitHub release. A manual run is a dry run: it builds and
+# checks everything but publishes nothing. There is no PyPI job.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never cancel a release run.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.13.13"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      tag: ${{ steps.info.outputs.tag }}
+      prerelease: ${{ steps.info.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # On a tag, TAG must equal "v" + __version__ and CHANGELOG.md must have the
+      # section; with an empty TAG (manual run) both are only warnings.
+      - name: Check the tag and extract the release notes
+        id: info
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python3 .github/scripts/release_info.py "$TAG" "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+
+  python-dist:
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - run: uv build
+      - name: Smoke test the wheel
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          test "$(uv run --isolated --no-project --with dist/*.whl licencpp --version)" = "licencpp $VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asset-python
+          path: dist/
+          if-no-files-found: error
+
+  binary:
+    name: binary (${{ matrix.name }})
+    needs: check
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-22.04 } # oldest runner: oldest glibc
+          - { name: Linux-arm64, os: ubuntu-22.04-arm }
+          - { name: Windows, os: windows-2025 }
+          - { name: macOS, os: macos-26 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - run: uv sync --locked --python 3.15
+      - name: Build the binary
+        shell: bash
+        run: |
+          uv run pyinstaller --onefile --noconfirm --name licencpp --paths src \
+            --specpath build packaging/launcher.py
+      - name: Smoke test
+        shell: bash
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: test "$(./dist/licencpp --version)" = "licencpp $VERSION"
+      - name: Zip
+        shell: bash
+        env:
+          ARCHIVE: licencpp-${{ matrix.name }}.zip
+          BINARY: ${{ runner.os == 'Windows' && 'dist/licencpp.exe' || 'dist/licencpp' }}
+        run: |
+          mkdir -p assets
+          uv run python .github/scripts/make_zip.py "assets/$ARCHIVE" "$BINARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asset-${{ matrix.name }}
+          path: assets/
+          if-no-files-found: error
+
+  assemble:
+    needs: [check, python-dist, binary]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: asset-*
+          path: release
+          merge-multiple: true
+      - name: Checksums
+        working-directory: release
+        run: |
+          ls -l
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.ref_type == 'tag'
+        with:
+          subject-path: release/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: [check, assemble]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: notes
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.version }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          args=()
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+          gh release create "$TAG" release/* \
+            --verify-tag \
+            --title "licencpp $VERSION" \
+            --notes-file notes/release-notes.md \
+            "${args[@]}"
