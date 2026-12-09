@@ -120,7 +120,9 @@ jobs:
             --volume "$PWD/ort-output:/output" \
             "ghcr.io/oss-review-toolkit/ort:${ORT_VERSION}" \
             analyze --input-dir /project --output-dir /output --output-formats JSON
+      # ORT exits non-zero on severe issues but still writes the result: print it anyway.
       - name: Print the analyzer result
+        if: ${{ !cancelled() && hashFiles('ort-output/analyzer-result.json') != '' }}
         run: |
           python3 - <<'PY'
           import json
@@ -134,6 +136,12 @@ jobs:
               print("  ", package["id"])
           print("issues:", json.dumps(result.get("issues", {}), indent=2))
           PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ort-output
+          path: ort-output/
+          if-no-files-found: ignore
       - name: Assert the expected packages
         run: |
           python3 - <<'PY'
