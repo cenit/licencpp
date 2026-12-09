@@ -203,3 +203,67 @@ def test_spdx_tools_validates(native, tmp_path, suffix):
     write_document(native, path)
     document = parse_file(str(path))
     assert validate_full_spdx_document(document) == []
+
+
+def test_project_package_file_name_marks_the_project(native):
+    assert native["packages"][0]["packageFileName"] == "."
+    for pkg in native["packages"][1:]:
+        assert pkg["packageFileName"] == f"vcpkg-ports/{pkg['name']}"
+
+
+def test_only_the_project_has_an_empty_or_dot_file_name():
+    # ORT picks the project as the one package whose file name is empty or ".".
+    doc = build(PROJECT, [make_port("a", direct=True), make_port("b")])
+    marked = [p for p in doc["packages"] if p.get("packageFileName", "") in ("", ".")]
+    assert [p["name"] for p in marked] == ["demo-app"]
+
+
+def test_namespace_is_percent_encoded():
+    project = Project("my proj/é", None, None, None, None)
+    doc = build(project, [])
+    assert doc["documentNamespace"] == f"https://spdx.org/spdxdocs/my%20proj%2F%C3%A9-{UUID}"
+    assert doc["name"] == "my proj/é"
+
+
+LICENSE_REF_PORTS = [
+    make_port(
+        "bm",
+        direct=True,
+        license="Apache-2.0 AND LicenseRef-BitMagic-Attribution AND MIT",
+    ),
+    make_port("pd", direct=True, license="LicenseRef-Public-Domain"),
+    make_port("pd2", direct=True, license="(LicenseRef-Public-Domain OR ISC) AND Zlib"),
+]
+
+
+def test_extracted_licensing_infos():
+    doc = build(PROJECT, LICENSE_REF_PORTS)
+    infos = doc["hasExtractedLicensingInfos"]
+    assert [i["licenseId"] for i in infos] == [
+        "LicenseRef-BitMagic-Attribution",
+        "LicenseRef-Public-Domain",
+    ]
+    for info in infos:
+        assert info["extractedText"].strip()
+    assert "bm" in infos[0]["comment"]
+    assert "pd" in infos[1]["comment"] and "pd2" in infos[1]["comment"]
+    assert "bm" not in infos[1]["comment"]
+
+
+def test_project_license_ref_is_collected():
+    project = Project("p", None, "LicenseRef-Mine", None, None)
+    doc = build(project, [])
+    (info,) = doc["hasExtractedLicensingInfos"]
+    assert info["licenseId"] == "LicenseRef-Mine"
+    assert "p" in info["comment"]
+
+
+def test_no_extracted_infos_key_without_license_ref(native):
+    assert "hasExtractedLicensingInfos" not in native
+
+
+@pytest.mark.parametrize("suffix", [".json", ".yaml"])
+def test_license_ref_document_validates(tmp_path, suffix):
+    path = tmp_path / f"out{suffix}"
+    write_document(build(PROJECT, LICENSE_REF_PORTS), path)
+    assert validate_full_spdx_document(parse_file(str(path))) == []

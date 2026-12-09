@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import yaml
 
@@ -15,6 +16,8 @@ from .model import Port, Project
 
 NOASSERTION = "NOASSERTION"
 _UNSAFE = re.compile(r"[^A-Za-z0-9.-]")
+_LICENSE_REF = re.compile(r"LicenseRef-[A-Za-z0-9.-]+")
+LICENSE_REF_TEXT = "Defined by the vcpkg port; see the port's copyright file."
 
 
 def _spdx_ids(names: Sequence[str]) -> list[str]:
@@ -57,6 +60,22 @@ def _port_comment(port: Port) -> str:
     return "; ".join(parts)
 
 
+def _extracted_licensing_infos(packages: Sequence[dict[str, Any]]) -> list[dict[str, str]]:
+    """One entry per distinct LicenseRef-* id used in a licenseDeclared, sorted by id."""
+    users: dict[str, list[str]] = {}
+    for pkg in packages:
+        for ref in dict.fromkeys(_LICENSE_REF.findall(pkg["licenseDeclared"])):
+            users.setdefault(ref, []).append(pkg["name"])
+    return [
+        {
+            "licenseId": ref,
+            "extractedText": LICENSE_REF_TEXT,
+            "comment": f"Used by: {', '.join(names)}",
+        }
+        for ref, names in sorted(users.items())
+    ]
+
+
 def build_document(
     project: Project,
     ports: Sequence[Port],
@@ -74,6 +93,8 @@ def build_document(
     if project.description:
         project_pkg["description"] = project.description
     project_pkg["primaryPackagePurpose"] = "APPLICATION"
+    # ORT takes as the project the one package whose file name is empty or ".".
+    project_pkg["packageFileName"] = "."
     packages = [project_pkg]
 
     for port in ports:
@@ -81,6 +102,8 @@ def build_document(
         if port.license_note:
             pkg["licenseComments"] = port.license_note
         pkg["comment"] = _port_comment(port)
+        # not empty and not ".", so that only the project package matches ORT's rule
+        pkg["packageFileName"] = f"vcpkg-ports/{port.name}"
         packages.append(pkg)
 
     def depends(src: str, dst: str) -> dict[str, str]:
@@ -107,13 +130,14 @@ def build_document(
         if port.name not in reached:
             relationships.append(depends(project_id, port_ids[port.name]))
 
+    namespace_name = quote(project.name, safe="")
     created_utc = created.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return {
+    document: dict[str, Any] = {
         "spdxVersion": "SPDX-2.3",
         "dataLicense": "CC0-1.0",
         "SPDXID": "SPDXRef-DOCUMENT",
         "name": project.name,
-        "documentNamespace": f"https://spdx.org/spdxdocs/{project.name}-{namespace_uuid}",
+        "documentNamespace": f"https://spdx.org/spdxdocs/{namespace_name}-{namespace_uuid}",
         "creationInfo": {
             "created": created_utc,
             "creators": [f"Tool: licencpp-{tool_version}"],
@@ -121,6 +145,10 @@ def build_document(
         "packages": packages,
         "relationships": relationships,
     }
+    infos = _extracted_licensing_infos(packages)
+    if infos:
+        document["hasExtractedLicensingInfos"] = infos
+    return document
 
 
 def write_document(doc: dict[str, Any], path: Path) -> None:
