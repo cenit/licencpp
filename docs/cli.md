@@ -19,7 +19,7 @@ Both do the same. Examples below use the first.
 | Option | Default | Meaning |
 |---|---|---|
 | `--project-vcpkg-json PATH` | `vcpkg.json` | The project's manifest. In the manifest mode vcpkg runs in its directory. In the installed mode it is read for the project's name, version, licence, homepage and description. |
-| `--vcpkg-executable PATH` | `$VCPKG_ROOT/vcpkg` (`vcpkg.exe` on Windows), else `vcpkg` on `PATH` | The vcpkg executable. A relative path with a directory part is made absolute, because vcpkg runs in the manifest's directory. |
+| `--vcpkg-executable PATH` | `$VCPKG_ROOT/vcpkg` (`vcpkg.exe` on Windows), else `vcpkg` on `PATH` | The vcpkg executable. A path with a directory part, whether given here or built from `$VCPKG_ROOT`, is made absolute, because vcpkg runs in the manifest's directory. |
 | `--from-installed DIR` | none | Build the document from this vcpkg installed tree instead of running vcpkg. Requires `--triplet`. |
 | `--triplet T` | vcpkg's default | Target triplet. Required with `--from-installed`, where it picks `DIR/T`. |
 | `--host-triplet T` | vcpkg's default | Host triplet. Manifest mode only. |
@@ -27,7 +27,7 @@ Both do the same. Examples below use the first.
 | `--overlay-ports PATH` | none | An overlay ports directory. Repeat the option for several. A relative path is made absolute. Manifest mode only. |
 | `--output PATH` | `project_spdx_document.spdx.yaml` | The SPDX document to write. A path ending in `.json` gives JSON, anything else gives YAML. Relative to the current directory. |
 | `--exclude-host` | off | Leave host-only ports (build-time tools) out of the document. Manifest mode only. |
-| `--strict` | off | Exit with status 2 when any port in the document has no licence. The document is still written. |
+| `--strict` | off | Exit with status 2 when any port in the document has no licence, or, in the installed mode, when a port that `vcpkg/status` lists as installed has no `vcpkg.spdx.json`. The document is still written. |
 | `--mermaid` | off | Also write the dependency graph as Mermaid, to `--dependencies-md`. Manifest mode only. |
 | `--dependencies-md PATH` | `dependencies.md` | Where `--mermaid` writes. |
 | `--dependencies-dgml PATH` | none | Also write the dependency graph as DGML to this path. No DGML file is written unless this is given. Manifest mode only. |
@@ -66,7 +66,7 @@ effect.
 |---|---|
 | 0 | Success. |
 | 1 | A usage error (unknown option, `--from-installed` without `--triplet`, an option that cannot be combined with it), or an I/O, manifest, installed-tree or vcpkg failure. |
-| 2 | `--strict` and at least one port in the document has no licence. |
+| 2 | `--strict` and at least one port in the document has no licence, or (installed mode) at least one installed port is missing from the document because it has no `vcpkg.spdx.json`. |
 
 Usage errors exit with 1, not with the usual 2 of Python's argument parser, so that 2
 means one thing only.
@@ -84,6 +84,9 @@ stderr:
   licence, and where the document was written;
 - one line per port with no licence, with the reason;
 - with `--strict` and such ports, a final line saying so;
+- in the installed mode, one warning per port that `vcpkg/status` lists as installed
+  but that has no `vcpkg.spdx.json`, naming it; the summary then adds
+  `N with no vcpkg.spdx.json`, and with `--strict` a final line names them;
 - errors, as `licencpp: error: ...`.
 
 "host-only" in the summary counts the host-only ports vcpkg reported, also those
@@ -210,5 +213,8 @@ The executable is the first of:
 2. `vcpkg.exe` or `vcpkg` in `$VCPKG_ROOT`;
 3. `vcpkg` on `PATH`.
 
-If none is found, licencpp exits with 1 and says so. If vcpkg is too old to know
-`--format=json`, licencpp exits with 1 and tells you to update vcpkg.
+If none is found, licencpp exits with 1 and says so. The manifest mode needs
+vcpkg-tool 2026-10-29 or later, the first release with `--format=json`. If vcpkg is
+older, licencpp exits with 1 and tells you to update it (`git pull` in the vcpkg
+checkout, then run its bootstrap script again), and that `--from-installed` needs no
+vcpkg executable.

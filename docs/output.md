@@ -22,11 +22,12 @@ are not part of the promise.
 | `dataLicense` | `CC0-1.0` |
 | `SPDXID` | `SPDXRef-DOCUMENT` |
 | `name` | The project's name. |
-| `documentNamespace` | `https://spdx.org/spdxdocs/<name>-<uuid>`, a new random UUID on every run. |
+| `documentNamespace` | `https://spdx.org/spdxdocs/<name>-<uuid>`, a new random UUID on every run. The name is percent-encoded, so a name with a space or a `/` still gives a valid URI. |
 | `creationInfo.created` | The time of the run, in UTC, to the second. |
 | `creationInfo.creators` | One entry: `Tool: licencpp-<version>`. No person or organisation. |
 | `packages` | The project first, then the ports in alphabetical order. |
 | `relationships` | See [Relationships](#relationships). |
+| `hasExtractedLicensingInfos` | One entry per `LicenseRef-*` id that a licence expression uses, see [Licences](#licences). Not written when none is used. |
 
 The project's name is the `name` of its `vcpkg.json`, or the name of the manifest's
 directory when the manifest has none.
@@ -50,8 +51,15 @@ notices. `filesAnalyzed` is always `false`.
 | `licenseDeclared` | The manifest's `license`, or `NOASSERTION`. | The port's licence expression, or `NOASSERTION`. See [Licences](#licences). |
 | `description` | The manifest's `description` (a list is joined with spaces). Left out when absent. | Not written. |
 | `primaryPackagePurpose` | `APPLICATION` | Not written. |
+| `packageFileName` | `.` | `vcpkg-ports/<name>` |
 | `licenseComments` | Not written. | Why `licenseDeclared` is `NOASSERTION`, when it is. |
 | `comment` | Not written. | Triplets, features and host-only flag, see [Ports](#ports). |
+
+ORT's SPDX-document analyzer takes as the project the one package whose
+`packageFileName` is empty or `.`. The project therefore says `.`, and every port says
+`vcpkg-ports/<name>`, a stable value that is neither empty nor `.`: without it ORT
+would see several candidates, give up, and fall back to the first package. The value
+is a label, not a real path.
 
 Characters other than letters, digits, `.` and `-` in a name become `-` in the SPDXID.
 If two names then give the same SPDXID, the later ones get a `-2`, `-3`, and so on, so
@@ -69,6 +77,7 @@ The project:
   licenseDeclared: MIT
   copyrightText: NOASSERTION
   primaryPackagePurpose: APPLICATION
+  packageFileName: .
 ```
 
 A port:
@@ -84,6 +93,7 @@ A port:
   licenseDeclared: BSD-3-Clause AND ISC AND curl
   copyrightText: NOASSERTION
   comment: 'vcpkg port; triplets: x64-windows; features: schannel, ssl, sspi'
+  packageFileName: vcpkg-ports/curl
 ```
 
 ### Versions
@@ -106,7 +116,24 @@ vcpkg already writes it as an SPDX expression (`BSD-3-Clause AND ISC AND curl`).
 | `"license": null` (vcpkg reports `LicenseRef-vcpkg-null`) | `NOASSERTION` | `the port declares "license": null (not expressible as an SPDX expression; see the port's copyright file)` |
 
 `LicenseRef-vcpkg-null` is not a defined licence reference in the document, so it is
-never written. A port with `NOASSERTION` counts as "no licence" for `--strict` and for
+never written.
+
+Some ports declare their own `LicenseRef-*` ids inside the expression
+(`Apache-2.0 AND LicenseRef-BitMagic-Attribution AND MIT`, `LicenseRef-Public-Domain`).
+SPDX requires every such id to be defined in the document, so licencpp collects them
+from the `licenseDeclared` of the project and of all ports and writes one entry per
+distinct id, sorted by id, in `hasExtractedLicensingInfos`:
+
+```yaml
+hasExtractedLicensingInfos:
+- licenseId: LicenseRef-Public-Domain
+  extractedText: Defined by the vcpkg port; see the port's copyright file.
+  comment: 'Used by: some-port'
+```
+
+`extractedText` is that fixed sentence: licencpp does not read the port's copyright
+file. `comment` names the packages that use the id. The key is left out when no id is
+used. A port with `NOASSERTION` counts as "no licence" for `--strict` and for
 the summary on stderr. In the installed mode an empty licence, `NOASSERTION` and
 `NONE` count as no licence as well, with the note
 `vcpkg concluded no license for this port`.
@@ -124,6 +151,7 @@ the summary on stderr. In the installed mode an empty licence, `NOASSERTION` and
   licenseComments: 'the port declares "license": null (not expressible as an SPDX
     expression; see the port''s copyright file)'
   comment: 'vcpkg port; triplets: x64-windows; features: gpl, x264'
+  packageFileName: vcpkg-ports/ffmpeg
 ```
 
 ## Ports
@@ -163,7 +191,9 @@ With `--from-installed DIR --triplet T`, ports come from `DIR/T/share/<port>/` i
 of from vcpkg:
 
 - Each directory with a `vcpkg.spdx.json` is a port. A directory without one is
-  skipped.
+  skipped, unless `DIR/vcpkg/status` lists that port as installed for the triplet:
+  then licencpp prints one warning naming it on stderr, the summary counts it, and
+  `--strict` exits with 2, because the port is missing from the licence document.
 - The version and the homepage come from the package named after the port in that
   file (`SPDXRef-port`).
 - The licence is the first usable one of: `licenseConcluded` and then
@@ -174,7 +204,9 @@ of from vcpkg:
   triplet whose status is `installed`. Dependencies are kept only when they are
   ports found in the tree; a port is never its own dependency.
   If the file cannot be read, a warning goes to stderr and the document has no
-  features and no dependency edges.
+  features and no dependency edges (and the check for missing ports above is skipped).
+  A UTF-8 byte order mark at the start of `status` or of a `vcpkg.spdx.json` is
+  ignored.
 - A port is a direct dependency of the project when no other port depends on it.
 - The triplets of every port are the one given.
 

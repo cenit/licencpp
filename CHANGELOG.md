@@ -28,11 +28,22 @@ This is the 1.0.0rc1 rewrite. If you use 0.2.6, read "Changed" first.
 - `--option-name` spellings of every option. The `--option_name` ones keep working.
 - A `licencpp` console script and `python -m licencpp`; a `pyproject.toml` package
   built with hatchling, managed with uv.
+- `packageFileName` on every package: `.` on the project, `vcpkg-ports/<port>` on a
+  port, so that ORT recognises the project package.
+- `hasExtractedLicensingInfos`, with one entry per `LicenseRef-*` id that a licence
+  expression uses (for example `LicenseRef-Public-Domain`), so the document stays valid
+  SPDX.
+- A warning, and `--strict` exit status 2, for a port that `vcpkg/status` lists as
+  installed but whose share folder has no `vcpkg.spdx.json` (installed mode).
 - Tests, including a validation of the output with `spdx-tools`.
 - `README.md`, `docs/cli.md`, `docs/output.md`, `CONTRIBUTING.md`, `SECURITY.md`.
 
 ### Changed
 
+- **Breaking:** the manifest mode needs vcpkg-tool 2026-10-29 or later, the first
+  release with `depend-info --format=json` (it reached the vcpkg repository on
+  2026-10-31). 0.2.6 worked with older tools. `--from-installed` needs no vcpkg
+  executable.
 - Versions are the resolved ones. 0.2.6 read the version and licence from the
   checkout of the ports at its current HEAD, which is wrong when the manifest pins a
   baseline or an override. Now they come from `vcpkg depend-info --format=json`.
@@ -67,6 +78,11 @@ This is the 1.0.0rc1 rewrite. If you use 0.2.6, read "Changed" first.
 - `licenseDeclared` of a port with `"license": null` is `NOASSERTION` with a comment
   instead of an invalid reference.
 - Shell quoting problems, by never using a shell.
+- A vcpkg path taken from a relative `VCPKG_ROOT` is made absolute, because vcpkg runs
+  in the manifest's directory.
+- A `vcpkg.json` (or `vcpkg.spdx.json`) saved with a UTF-8 byte order mark is read; a
+  manifest that is not UTF-8 is an error with exit code 1, not a traceback.
+- The document namespace percent-encodes the project name.
 
 ## [0.2.6] - 2026-04-11
 

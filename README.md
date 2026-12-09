@@ -47,10 +47,12 @@ licence. All options are in [docs/cli.md](docs/cli.md).
 ## Requirements
 
 - Python 3.10 or later.
-- For the manifest mode, a vcpkg tool that supports `depend-info --format=json`
-  (vcpkg-tool 2026-10-29 was used to develop this version). licencpp looks for it in
-  `--vcpkg-executable`, then in `$VCPKG_ROOT`, then on `PATH`. If your vcpkg is too
-  old, licencpp says so and suggests updating it.
+- For the manifest mode, vcpkg-tool 2026-10-29 or later: that release added
+  `depend-info --format=json`, and nothing older has it. A checkout of the vcpkg
+  repository carries that tool version from 2026-10-31; run its bootstrap script again
+  after updating. licencpp looks for the executable in `--vcpkg-executable`, then in
+  `$VCPKG_ROOT`, then on `PATH`. If your vcpkg is too old, licencpp says so and
+  suggests updating it.
 - For `--from-installed`, only a vcpkg installed tree. No vcpkg executable is needed.
 - ORT, to analyze the document. See its
   [installation guide](https://oss-review-toolkit.org/ort/docs/getting-started/installation).
