@@ -139,3 +139,14 @@ def test_unreadable_spdx_file_is_an_error(tmp_path):
     (folder / "vcpkg.spdx.json").write_text("{not json", encoding="utf-8")
     with pytest.raises(InstalledTreeError, match="vcpkg.spdx.json"):
         read_installed(tmp_path, TRIPLET)
+
+
+def test_null_license_reference_is_no_license(tmp_path):
+    write_spdx(
+        tmp_path,
+        "n",
+        [{"name": "n:x64-windows", "licenseConcluded": "LicenseRef-vcpkg-null"}],
+    )
+    port = by_name(read_installed(tmp_path, TRIPLET))["n"]
+    assert port.license is None
+    assert "null" in port.license_note

@@ -7,6 +7,7 @@ import re
 import sys
 from pathlib import Path
 
+from .depend_info import NOTE_NULL_LICENSE, NULL_LICENSE
 from .model import Port
 
 NO_LICENSE_NOTE = "vcpkg concluded no license for this port"
@@ -21,7 +22,7 @@ def _license(package: dict) -> str | None:
     for key in ("licenseConcluded", "licenseDeclared"):
         value = package.get(key)
         if isinstance(value, str) and value.strip() not in _EMPTY_LICENSES:
-            return value.strip()
+            return value.strip()  # may be NULL_LICENSE: the caller maps it
     return None
 
 
@@ -133,12 +134,18 @@ def read_installed(installed_dir: Path, triplet: str) -> list[Port]:
         name: tuple(sorted((depends.get(name, set()) & found.keys()) - {name})) for name in found
     }
     depended_on = {dep for deps in edges.values() for dep in deps}
+
+    def note(license_text: str | None) -> str | None:
+        if license_text is None:
+            return NO_LICENSE_NOTE
+        return NOTE_NULL_LICENSE if license_text == NULL_LICENSE else None
+
     return [
         Port(
             name=name,
             version=info["version"],
-            license=info["license"],
-            license_note=None if info["license"] else NO_LICENSE_NOTE,
+            license=None if info["license"] == NULL_LICENSE else info["license"],
+            license_note=note(info["license"]),
             homepage=info["homepage"],
             features=tuple(sorted(features.get(name, set()) - {"core"})),
             triplets=(triplet,),
