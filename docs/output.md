@@ -58,8 +58,14 @@ notices. `filesAnalyzed` is always `false`.
 ORT's SPDX-document analyzer takes as the project the one package whose
 `packageFileName` is empty or `.`. The project therefore says `.`, and every port says
 `vcpkg-ports/<name>`, a stable value that is neither empty nor `.`: without it ORT
-would see several candidates, give up, and fall back to the first package. The value
-is a label, not a real path.
+would see several candidates, give up, and fall back to the first package.
+
+ORT does treat the value as a path: it resolves it against the document's directory
+and, when that directory is inside a Git working tree, records the project's
+repository and revision, with the path `vcpkg-ports/<name>`, as the port's VCS
+location. This does not affect `ort analyze` or the licence data, but it is not the
+port's real provenance: add an ORT curation for a port before you scan or download
+its sources with ORT.
 
 Characters other than letters, digits, `.` and `-` in a name become `-` in the SPDXID.
 If two names then give the same SPDXID, the later ones get a `-2`, `-3`, and so on, so
