@@ -28,7 +28,7 @@ def _license(package: dict) -> str | None:
 
 def _read_spdx(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
         raise InstalledTreeError(f"cannot read {path}: {exc}") from exc
     if not isinstance(data, dict):
@@ -90,7 +90,7 @@ def _read_status(path: Path, triplet: str) -> tuple[dict[str, set[str]], dict[st
     """Features and raw dependency names per package, for this triplet."""
     features: dict[str, set[str]] = {}
     depends: dict[str, set[str]] = {}
-    for fields in _paragraphs(path.read_text(encoding="utf-8")):
+    for fields in _paragraphs(path.read_text(encoding="utf-8-sig")):
         if fields.get("Architecture") != triplet:
             continue
         # the last word: "not-installed" must not count, "installed" must
@@ -105,7 +105,14 @@ def _read_status(path: Path, triplet: str) -> tuple[dict[str, set[str]], dict[st
     return features, depends
 
 
-def read_installed(installed_dir: Path, triplet: str) -> list[Port]:
+def read_installed(
+    installed_dir: Path, triplet: str, missing: list[str] | None = None
+) -> list[Port]:
+    """The ports of an installed tree for one triplet.
+
+    Ports that vcpkg/status lists as installed but that have no vcpkg.spdx.json are
+    warned about on stderr and their names appended to ``missing`` when it is given.
+    """
     share = installed_dir / triplet / "share"
     if not share.is_dir():
         raise InstalledTreeError(
@@ -129,6 +136,15 @@ def read_installed(installed_dir: Path, triplet: str) -> list[Port]:
             "no features or dependency edges in the document",
             file=sys.stderr,
         )
+
+    for name in sorted(depends.keys() - found.keys()):
+        print(
+            f"licencpp: warning: {name} is installed for {triplet} but has no "
+            f"vcpkg.spdx.json in {share}: it is left out of the document",
+            file=sys.stderr,
+        )
+        if missing is not None:
+            missing.append(name)
 
     edges = {
         name: tuple(sorted((depends.get(name, set()) & found.keys()) - {name})) for name in found

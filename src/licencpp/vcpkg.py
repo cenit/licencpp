@@ -15,8 +15,9 @@ class VcpkgError(RuntimeError):
 
 
 UPDATE_HINT = (
-    "licencpp needs a vcpkg tool that supports `depend-info --format=json`: "
-    "update vcpkg (`git pull` in the vcpkg checkout, then run its bootstrap script again)"
+    "licencpp needs vcpkg-tool 2026-10-29 or later (`depend-info --format=json`): "
+    "update vcpkg (`git pull` in the vcpkg checkout, then run its bootstrap script again). "
+    "`--from-installed` needs no vcpkg executable"
 )
 
 

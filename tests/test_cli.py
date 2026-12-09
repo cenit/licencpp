@@ -220,7 +220,9 @@ def test_unknown_json_format_gives_update_hint(project, launcher, monkeypatch, c
     assert run(project, launcher) == 1
     err = capsys.readouterr().err
     assert "depend-info --format=json" in err
+    assert "2026-10-29" in err
     assert "git pull" in err and "bootstrap" in err
+    assert "--from-installed" in err
 
 
 def test_missing_manifest(tmp_path, launcher, monkeypatch, capsys):
@@ -405,3 +407,36 @@ def test_from_installed_strict(project, tmp_path, capsys):
     assert main(argv) == 0
     assert main([*argv, "--strict"]) == 2
     assert "gtest 1.17.0#1: vcpkg concluded no license" in capsys.readouterr().err
+
+
+def test_from_installed_strict_when_a_listed_port_has_no_spdx(project, tmp_path, capsys):
+    tree = tmp_path / "tree"
+    shutil.copytree(INSTALLED, tree)
+    shutil.rmtree(tree / "x64-windows" / "share" / "gtest")
+    argv = [
+        "--project-vcpkg-json", str(project / "vcpkg.json"),
+        "--from-installed", str(tree),
+        "--triplet", "x64-windows",
+    ]  # fmt: skip
+    assert main(argv) == 0
+    err = capsys.readouterr().err
+    assert "gtest" in err and "1 with no vcpkg.spdx.json" in err
+    assert main([*argv, "--strict"]) == 2
+    assert "--strict: 1 port(s) are missing from the installed tree" in capsys.readouterr().err
+
+
+def test_relative_vcpkg_root_is_made_absolute(project, tmp_path, monkeypatch):
+    root = tmp_path / "work" / "vroot"
+    root.mkdir()
+    (root / "vcpkg").write_text("", encoding="utf-8")
+    monkeypatch.setenv("VCPKG_ROOT", "vroot")  # relative to the current directory
+    seen: list[str] = []
+
+    def fake_run(vcpkg, manifest_dir, **kwargs):
+        seen.append(vcpkg)
+        return (FIXTURES / "depend_info_native.json").read_text(encoding="utf-8")
+
+    monkeypatch.setattr("licencpp.cli.run_depend_info", fake_run)
+    assert main(["--project-vcpkg-json", str(project / "vcpkg.json")]) == 0
+    assert os.path.isabs(seen[0])
+    assert Path(seen[0]) == (root / "vcpkg").resolve()

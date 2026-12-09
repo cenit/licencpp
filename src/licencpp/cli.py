@@ -7,7 +7,7 @@ import os
 import sys
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NoReturn
@@ -107,7 +107,8 @@ def build_parser() -> argparse.ArgumentParser:
         parser,
         "strict",
         action="store_true",
-        help="exit with status 2 when any port in the document has no license",
+        help="exit with status 2 when any port in the document has no license, or (with "
+        "--from-installed) an installed port has no vcpkg.spdx.json",
     )
     _add(
         parser,
@@ -143,6 +144,7 @@ class RunResult:
     ports: list[Port]
     unlicensed: list[Port]
     host_only: int
+    missing: list[str] = field(default_factory=list)  # installed, but no vcpkg.spdx.json
 
 
 def _announce_deprecated(args: argparse.Namespace) -> None:
@@ -182,7 +184,8 @@ def check_installed_options(parser: argparse.ArgumentParser, args: argparse.Name
 
 def run_installed(args: argparse.Namespace) -> RunResult:
     project = load_project(Path(args.project_vcpkg_json))
-    ports = read_installed(Path(args.from_installed), args.triplet)
+    missing: list[str] = []
+    ports = read_installed(Path(args.from_installed), args.triplet, missing)
     document = build_document(
         project,
         ports,
@@ -191,7 +194,7 @@ def run_installed(args: argparse.Namespace) -> RunResult:
         tool_version=__version__,
     )
     write_document(document, Path(args.output))
-    return RunResult(ports, [p for p in ports if not p.license], 0)
+    return RunResult(ports, [p for p in ports if not p.license], 0, missing)
 
 
 def run(args: argparse.Namespace) -> RunResult:
@@ -200,7 +203,7 @@ def run(args: argparse.Namespace) -> RunResult:
     manifest = Path(args.project_vcpkg_json)
     project = load_project(manifest)
     vcpkg = find_vcpkg(args.vcpkg_executable)
-    if args.vcpkg_executable and os.path.dirname(vcpkg):
+    if os.path.dirname(vcpkg):
         vcpkg = os.path.abspath(vcpkg)
     manifest_dir = manifest.resolve().parent
     common = dict(
@@ -241,12 +244,19 @@ def print_summary(args: argparse.Namespace, result: RunResult) -> None:
             _err(f"  {port.name} {port.version or '?'}: {port.license or 'no license'}")
     _err(
         f"{len(result.ports)} ports in the document, {result.host_only} host-only, "
-        f"{len(result.unlicensed)} with no license; written to {args.output}"
+        f"{len(result.unlicensed)} with no license"
+        + (f", {len(result.missing)} with no vcpkg.spdx.json" if result.missing else "")
+        + f"; written to {args.output}"
     )
     for port in result.unlicensed:
         _err(f"  {port.name} {port.version}: {port.license_note}")
     if args.strict and result.unlicensed:
         _err(f"licencpp: --strict: {len(result.unlicensed)} port(s) have no license")
+    if args.strict and result.missing:
+        _err(
+            f"licencpp: --strict: {len(result.missing)} port(s) are missing from the "
+            f"installed tree: {', '.join(result.missing)}"
+        )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -261,4 +271,4 @@ def main(argv: Sequence[str] | None = None) -> int:
         _err(f"licencpp: error: {exc}")
         return EXIT_ERROR
     print_summary(args, result)
-    return EXIT_STRICT if args.strict and result.unlicensed else EXIT_OK
+    return EXIT_STRICT if args.strict and (result.unlicensed or result.missing) else EXIT_OK

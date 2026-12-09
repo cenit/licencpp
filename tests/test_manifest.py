@@ -64,3 +64,16 @@ def test_invalid_json(tmp_path):
     path.write_text("{oops", encoding="utf-8")
     with pytest.raises(ManifestError, match="not valid JSON"):
         load_project(path)
+
+
+def test_utf8_bom_is_accepted(tmp_path):
+    path = tmp_path / "vcpkg.json"
+    path.write_bytes(b"\xef\xbb\xbf" + json.dumps({"name": "x", "version": "1"}).encode("utf-8"))
+    assert load_project(path).name == "x"
+
+
+def test_non_utf8_manifest_is_a_manifest_error(tmp_path):
+    path = tmp_path / "vcpkg.json"
+    path.write_bytes('{"name": "caf\u00e9"}'.encode("utf-16"))
+    with pytest.raises(ManifestError, match="UTF-8"):
+        load_project(path)

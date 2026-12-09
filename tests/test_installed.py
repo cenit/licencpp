@@ -150,3 +150,44 @@ def test_null_license_reference_is_no_license(tmp_path):
     port = by_name(read_installed(tmp_path, TRIPLET))["n"]
     assert port.license is None
     assert "null" in port.license_note
+
+
+def test_listed_port_without_spdx_is_reported(tmp_path, capsys):
+    write_spdx(tmp_path, "a", [{"name": "a", "versionInfo": "1"}])
+    write_status(
+        tmp_path,
+        "Package: a\nVersion: 1\nArchitecture: x64-windows\nStatus: install ok installed\n\n"
+        "Package: ghost\nVersion: 1\nArchitecture: x64-windows\nStatus: install ok installed\n\n"
+        "Package: other\nVersion: 1\nArchitecture: x64-linux\nStatus: install ok installed\n\n"
+        "Package: gone\nVersion: 1\nArchitecture: x64-windows\nStatus: purge ok not-installed\n\n",
+    )
+    missing: list[str] = []
+    ports = read_installed(tmp_path, TRIPLET, missing=missing)
+    assert [p.name for p in ports] == ["a"]
+    assert missing == ["ghost"]
+    err = capsys.readouterr().err
+    assert err.count("warning") == 1
+    assert "ghost" in err and "vcpkg.spdx.json" in err
+
+
+def test_no_warning_when_every_listed_port_has_spdx(capsys):
+    missing: list[str] = []
+    read_installed(FIXTURE, TRIPLET, missing=missing)
+    assert missing == []
+    assert "warning" not in capsys.readouterr().err
+
+
+def test_utf8_bom_in_spdx_and_status(tmp_path):
+    folder = tmp_path / TRIPLET / "share" / "a"
+    folder.mkdir(parents=True)
+    (folder / "vcpkg.spdx.json").write_bytes(
+        b"\xef\xbb\xbf" + json.dumps({"packages": [{"name": "a", "versionInfo": "7"}]}).encode()
+    )
+    (tmp_path / "vcpkg").mkdir()
+    (tmp_path / "vcpkg" / "status").write_bytes(
+        b"\xef\xbb\xbfPackage: a\nFeature: f\nArchitecture: x64-windows\n"
+        b"Status: install ok installed\n\n"
+    )
+    port = by_name(read_installed(tmp_path, TRIPLET))["a"]
+    assert port.version == "7"
+    assert port.features == ("f",)
