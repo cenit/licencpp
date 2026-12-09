@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.0rc1] - 2026-12-09
 
 This is the 1.0.0rc1 rewrite. If you use 0.2.6, read "Changed" first.
 
@@ -130,7 +130,7 @@ This is the 1.0.0rc1 rewrite. If you use 0.2.6, read "Changed" first.
 
 - The paths to `vcpkg.json`, the ports and vcpkg itself are given on the command line.
 
-[Unreleased]: https://github.com/cenit/licencpp/compare/v0.2.6...HEAD
+[1.0.0rc1]: https://github.com/cenit/licencpp/compare/v0.2.6...v1.0.0rc1
 [0.2.6]: https://github.com/cenit/licencpp/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/cenit/licencpp/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/cenit/licencpp/compare/v0.2.3...v0.2.4
