@@ -1,0 +1,208 @@
+"""Command-line interface."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import __version__
+from .depend_info import DependInfoError, parse_depend_info
+from .manifest import ManifestError, load_project
+from .model import Port
+from .spdx import build_document, write_document
+from .vcpkg import VcpkgError, find_vcpkg, run_depend_info
+
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_STRICT = 2
+
+DEPRECATED = ("vcpkg_ports_dir", "vcpkg_additional_registry")
+
+
+def _err(text: str = "") -> None:
+    print(text, file=sys.stderr)
+
+
+def _add(parser: argparse.ArgumentParser, name: str, **kwargs) -> None:
+    """Register ``--kebab-case`` and the old ``--snake_case`` spelling with one dest."""
+    flags = [f"--{name}"]
+    if "-" in name:
+        flags.append(f"--{name.replace('-', '_')}")
+    parser.add_argument(*flags, dest=name.replace("-", "_"), **kwargs)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="licencpp",
+        description="Generate an ORT-compatible SPDX document from a vcpkg manifest.",
+    )
+    parser.add_argument("--version", action="version", version=f"licencpp {__version__}")
+    _add(
+        parser,
+        "project-vcpkg-json",
+        default="vcpkg.json",
+        metavar="PATH",
+        help="the project's vcpkg.json (default: %(default)s); vcpkg runs in its directory",
+    )
+    _add(
+        parser,
+        "vcpkg-executable",
+        metavar="PATH",
+        help="vcpkg executable (default: $VCPKG_ROOT/vcpkg, else vcpkg on PATH)",
+    )
+    _add(parser, "triplet", metavar="T", help="target triplet")
+    _add(parser, "host-triplet", metavar="T", help="host triplet")
+    _add(
+        parser,
+        "project-features",
+        default="",
+        metavar="A;B",
+        help="project features to enable, separated by ';' or ','",
+    )
+    _add(
+        parser,
+        "overlay-ports",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="overlay ports directory (repeatable)",
+    )
+    _add(
+        parser,
+        "output",
+        default="project_spdx_document.spdx.yaml",
+        metavar="PATH",
+        help="SPDX document to write (default: %(default)s)",
+    )
+    _add(
+        parser,
+        "exclude-host",
+        action="store_true",
+        help="leave host-only ports (build-time tools) out of the document",
+    )
+    _add(
+        parser,
+        "strict",
+        action="store_true",
+        help="exit with status 2 when any port in the document has no license",
+    )
+    _add(
+        parser,
+        "mermaid",
+        action="store_true",
+        help="also write the dependency graph as Mermaid to --dependencies-md",
+    )
+    _add(
+        parser,
+        "dependencies-md",
+        default="dependencies.md",
+        metavar="PATH",
+        help="Mermaid output for --mermaid (default: %(default)s)",
+    )
+    _add(
+        parser,
+        "dependencies-dgml",
+        metavar="PATH",
+        help="also write the dependency graph as DGML to this path",
+    )
+    _add(parser, "verbose", action="store_true", help="print one line per port on stderr")
+    for old in DEPRECATED:
+        _add(parser, old.replace("_", "-"), default="", metavar="PATH", help="deprecated, ignored")
+    return parser
+
+
+def split_features(value: str) -> list[str]:
+    return [f for f in value.replace(",", ";").split(";") if f.strip()]
+
+
+@dataclass
+class RunResult:
+    ports: list[Port]
+    unlicensed: list[Port]
+    host_only: int
+
+
+def _announce_deprecated(args: argparse.Namespace) -> None:
+    for old in DEPRECATED:
+        if getattr(args, old):
+            flag = "--" + old.replace("_", "-")
+            _err(
+                f"licencpp: {flag} is deprecated and ignored: vcpkg resolves registries "
+                "itself from vcpkg-configuration.json (use --overlay-ports for overlays)"
+            )
+
+
+def _absolute(value: str) -> str:
+    return str(Path(value).resolve())
+
+
+def run(args: argparse.Namespace) -> RunResult:
+    manifest = Path(args.project_vcpkg_json)
+    project = load_project(manifest)
+    vcpkg = find_vcpkg(args.vcpkg_executable)
+    if args.vcpkg_executable and os.path.dirname(vcpkg):
+        vcpkg = os.path.abspath(vcpkg)
+    manifest_dir = manifest.resolve().parent
+    common = dict(
+        triplet=args.triplet,
+        host_triplet=args.host_triplet,
+        features=split_features(args.project_features),
+        overlay_ports=[_absolute(p) for p in args.overlay_ports],
+    )
+
+    text = run_depend_info(vcpkg, manifest_dir, fmt="json", **common)
+    ports = parse_depend_info(text)
+    host_only = sum(1 for p in ports if p.host_only)
+    if args.exclude_host:
+        ports = [p for p in ports if not p.host_only]
+
+    document = build_document(
+        project,
+        ports,
+        created=datetime.now(timezone.utc),
+        namespace_uuid=str(uuid.uuid4()),
+        tool_version=__version__,
+    )
+    write_document(document, Path(args.output))
+
+    if args.mermaid:
+        graph = run_depend_info(vcpkg, manifest_dir, fmt="mermaid", **common)
+        Path(args.dependencies_md).write_text(graph, encoding="utf-8")
+    if args.dependencies_dgml:
+        graph = run_depend_info(vcpkg, manifest_dir, fmt="dgml", **common)
+        Path(args.dependencies_dgml).write_text(graph, encoding="utf-8")
+
+    return RunResult(ports, [p for p in ports if not p.license], host_only)
+
+
+def print_summary(args: argparse.Namespace, result: RunResult) -> None:
+    if args.verbose:
+        for port in result.ports:
+            _err(f"  {port.name} {port.version or '?'}: {port.license or 'no license'}")
+    _err(
+        f"{len(result.ports)} ports in the document, {result.host_only} host-only, "
+        f"{len(result.unlicensed)} with no license; written to {args.output}"
+    )
+    for port in result.unlicensed:
+        _err(f"  {port.name} {port.version}: {port.license_note}")
+    if args.strict and result.unlicensed:
+        _err(f"licencpp: --strict: {len(result.unlicensed)} port(s) have no license")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    _err(f"licencpp {__version__}")
+    _announce_deprecated(args)
+    try:
+        result = run(args)
+    except (ManifestError, DependInfoError, VcpkgError, OSError) as exc:
+        _err(f"licencpp: error: {exc}")
+        return EXIT_ERROR
+    print_summary(args, result)
+    return EXIT_STRICT if args.strict and result.unlicensed else EXIT_OK

@@ -1,0 +1,281 @@
+import json
+import os
+import shutil
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+from spdx_tools.spdx.parser.parse_anything import parse_file
+from spdx_tools.spdx.validation.document_validator import validate_full_spdx_document
+
+from licencpp import __version__
+from licencpp.cli import main
+from licencpp.vcpkg import VcpkgError, find_vcpkg
+
+FIXTURES = Path(__file__).parent / "fixtures"
+FAKE = Path(__file__).parent / "fake_vcpkg.py"
+
+UNKNOWN_FORMAT = (
+    "error: --format=bogus is not a recognized format. "
+    "--format must be one of `list`, `tree`, `mermaid`, `dot`, `dgml`, or `json`."
+)
+
+
+@pytest.fixture
+def launcher(tmp_path: Path) -> str:
+    """A launcher for fake_vcpkg.py that works on Windows and POSIX."""
+    if os.name == "nt":
+        path = tmp_path / "bin" / "fake vcpkg.cmd"
+        path.parent.mkdir()
+        path.write_text(f'@"{sys.executable}" "{FAKE}" %*\r\n', encoding="utf-8")
+    else:
+        path = tmp_path / "bin" / "fake vcpkg"
+        path.parent.mkdir()
+        path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n', encoding="utf-8")
+        path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A manifest directory, the current directory, and the fake's environment."""
+    proj = tmp_path / "my project"
+    proj.mkdir()
+    shutil.copy(FIXTURES / "manifest" / "vcpkg.json", proj / "vcpkg.json")
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    monkeypatch.delenv("VCPKG_ROOT", raising=False)
+    monkeypatch.setenv("FAKE_VCPKG_LOG", str(tmp_path / "calls.jsonl"))
+    monkeypatch.setenv("FAKE_VCPKG_JSON", str(FIXTURES / "depend_info_native.json"))
+    monkeypatch.delenv("FAKE_VCPKG_EXIT", raising=False)
+    return proj
+
+
+def calls(tmp_path: Path) -> list[dict]:
+    log = tmp_path / "calls.jsonl"
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def run(project: Path, launcher: str, *extra: str) -> int:
+    return main(
+        [
+            "--project-vcpkg-json",
+            str(project / "vcpkg.json"),
+            "--vcpkg-executable",
+            launcher,
+            *extra,
+        ]
+    )
+
+
+def test_writes_valid_document(project, launcher, capsys):
+    assert run(project, launcher) == 0
+    out = Path("project_spdx_document.spdx.yaml")
+    assert out.is_file()
+    assert validate_full_spdx_document(parse_file(str(out))) == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert f"licencpp {__version__}" in captured.err
+
+
+def test_vcpkg_invocation(project, launcher, tmp_path):
+    rc = run(
+        project, launcher,
+        "--triplet", "x64-linux", "--host-triplet", "x64-linux-host",
+        "--project-features", "a;b,c;;",
+        "--overlay-ports", "ov1", "--overlay-ports", "ov2",
+    )  # fmt: skip
+    assert rc == 0
+    first = calls(tmp_path)[0]
+    assert Path(first["cwd"]).resolve() == project.resolve()
+    argv = first["argv"]
+    assert argv[0] == "depend-info"
+    assert "--format=json" in argv
+    assert any(a.startswith("--x-install-root=") for a in argv)
+    assert "--triplet=x64-linux" in argv
+    assert "--host-triplet=x64-linux-host" in argv
+    assert [a for a in argv if a.startswith("--x-feature=")] == [
+        "--x-feature=a",
+        "--x-feature=b",
+        "--x-feature=c",
+    ]
+    assert [a for a in argv if a.startswith("--overlay-ports=")] == [
+        f"--overlay-ports={Path('ov1').resolve()}",
+        f"--overlay-ports={Path('ov2').resolve()}",
+    ]
+
+
+def test_optional_arguments_absent_by_default(project, launcher, tmp_path):
+    assert run(project, launcher) == 0
+    argv = calls(tmp_path)[0]["argv"]
+    assert not any(
+        a.startswith(("--triplet", "--host-triplet", "--x-feature", "--overlay")) for a in argv
+    )
+
+
+def test_snake_case_spellings(project, launcher, tmp_path):
+    rc = main(
+        [
+            "--project_vcpkg_json", str(project / "vcpkg.json"),
+            "--vcpkg_executable", launcher,
+            "--project_features", "x",
+            "--host_triplet", "h",
+            "--overlay_ports", "ov",
+            "--exclude_host",
+        ]
+    )  # fmt: skip
+    assert rc == 0
+    argv = calls(tmp_path)[0]["argv"]
+    assert (
+        "--x-feature=x" in argv
+        and "--host-triplet=h" in argv
+        and f"--overlay-ports={Path('ov').resolve()}" in argv
+    )
+
+
+def test_exclude_host(project, launcher):
+    assert run(project, launcher, "--output", "all.yaml") == 0
+    assert run(project, launcher, "--exclude-host", "--output", "nohost.yaml") == 0
+    all_names = {p.name for p in parse_file("all.yaml").packages}
+    kept = {p.name for p in parse_file("nohost.yaml").packages}
+    assert "vcpkg-cmake" in all_names
+    assert "vcpkg-cmake" not in kept
+    assert "zlib" in kept
+
+
+def test_strict_exits_2_but_writes_document(project, launcher, capsys):
+    assert run(project, launcher, "--strict", "--output", "strict.yaml") == 2
+    assert Path("strict.yaml").is_file()
+    assert "ffmpeg" in capsys.readouterr().err
+
+
+def test_not_strict_exits_0_with_unlicensed(project, launcher):
+    assert run(project, launcher) == 0
+
+
+def test_strict_passes_when_all_licensed(project, launcher, tmp_path, monkeypatch):
+    data = json.loads((FIXTURES / "depend_info_native.json").read_text(encoding="utf-8"))
+    for entry in data.values():
+        entry["license"] = "MIT"
+    licensed = tmp_path / "licensed.json"
+    licensed.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("FAKE_VCPKG_JSON", str(licensed))
+    assert run(project, launcher, "--strict") == 0
+
+
+def test_summary_on_stderr_stdout_empty(project, launcher, capsys):
+    assert run(project, launcher) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "ports" in captured.err
+    assert "host-only" in captured.err
+    assert "no license" in captured.err
+    assert "  ffmpeg " in captured.err
+    assert "the port declares" in captured.err
+
+
+def test_verbose_lists_ports(project, launcher, capsys):
+    assert run(project, launcher, "--verbose") == 0
+    assert "zlib" in capsys.readouterr().err
+
+
+def test_version(capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["--version"])
+    assert exc.value.code == 0
+    captured = capsys.readouterr()
+    assert captured.out == f"licencpp {__version__}\n"
+
+
+def test_deprecated_options_notice(project, launcher, capsys):
+    rc = run(project, launcher, "--vcpkg-ports-dir", "x", "--vcpkg_additional_registry", "y")
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert err.count("deprecated") == 2
+    assert "--vcpkg-ports-dir" in err and "--vcpkg-additional-registry" in err
+    assert "vcpkg-configuration.json" in err and "--overlay-ports" in err
+
+
+def test_no_notice_without_deprecated_options(project, launcher, capsys):
+    assert run(project, launcher, "--vcpkg-ports-dir", "") == 0
+    assert "deprecated" not in capsys.readouterr().err
+
+
+def test_vcpkg_failure_shows_stderr(project, launcher, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_VCPKG_EXIT", "3")
+    monkeypatch.setenv("FAKE_VCPKG_STDERR", "error: something broke in vcpkg\n")
+    assert run(project, launcher) == 1
+    err = capsys.readouterr().err
+    assert "licencpp: error:" in err
+    assert "something broke in vcpkg" in err
+    assert "Traceback" not in err
+
+
+def test_unknown_json_format_gives_update_hint(project, launcher, monkeypatch, capsys):
+    old = UNKNOWN_FORMAT.replace("bogus", "json").replace(", or `json`", "")
+    monkeypatch.setenv("FAKE_VCPKG_EXIT", "1")
+    monkeypatch.setenv("FAKE_VCPKG_STDERR", old + "\n")
+    assert run(project, launcher) == 1
+    err = capsys.readouterr().err
+    assert "depend-info --format=json" in err
+    assert "git pull" in err and "bootstrap" in err
+
+
+def test_missing_manifest(tmp_path, launcher, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("VCPKG_ROOT", raising=False)
+    rc = main(["--project-vcpkg-json", str(tmp_path / "nope.json"), "--vcpkg-executable", launcher])
+    assert rc == 1
+    assert "licencpp: error:" in capsys.readouterr().err
+
+
+def test_mermaid_and_dgml_files(project, launcher):
+    assert run(project, launcher, "--mermaid", "--dependencies-dgml", "deps.dgml") == 0
+    assert "graph TD" in Path("dependencies.md").read_text(encoding="utf-8")
+    assert "DirectedGraph" in Path("deps.dgml").read_text(encoding="utf-8")
+
+
+def test_no_dgml_or_mermaid_by_default(project, launcher):
+    assert run(project, launcher) == 0
+    assert not Path("dependencies.md").exists()
+    assert not list(Path(".").glob("*.dgml"))
+
+
+def test_mermaid_custom_path(project, launcher):
+    assert run(project, launcher, "--mermaid", "--dependencies-md", "out docs.md") == 0
+    assert Path("out docs.md").is_file()
+
+
+def test_no_vcpkg_installed_left_in_project(project, launcher):
+    assert run(project, launcher) == 0
+    assert sorted(p.name for p in project.iterdir()) == ["vcpkg.json"]
+
+
+class TestFindVcpkg:
+    def test_explicit_wins(self, monkeypatch):
+        monkeypatch.setenv("VCPKG_ROOT", "/nonexistent")
+        assert find_vcpkg("/some/vcpkg") == "/some/vcpkg"
+
+    def test_from_vcpkg_root(self, tmp_path, monkeypatch):
+        exe = tmp_path / ("vcpkg.exe" if os.name == "nt" else "vcpkg")
+        exe.write_text("", encoding="utf-8")
+        monkeypatch.setenv("VCPKG_ROOT", str(tmp_path))
+        assert find_vcpkg(None) == str(exe)
+
+    def test_from_path(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("VCPKG_ROOT", raising=False)
+        name = "vcpkg.cmd" if os.name == "nt" else "vcpkg"
+        exe = tmp_path / name
+        exe.write_text("", encoding="utf-8")
+        exe.chmod(0o755)
+        monkeypatch.setenv("PATH", str(tmp_path))
+        monkeypatch.setenv("PATHEXT", ".CMD;.EXE")
+        assert Path(find_vcpkg(None)).name.lower() == name
+
+    def test_nothing_found(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("VCPKG_ROOT", raising=False)
+        monkeypatch.setenv("PATH", str(tmp_path))
+        with pytest.raises(VcpkgError):
+            find_vcpkg(None)

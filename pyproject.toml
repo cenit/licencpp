@@ -28,7 +28,6 @@ packages = ["src/licencpp"]
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
-extend-exclude = ["legacy_licencpp.py"]  # removed in Task 3
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
