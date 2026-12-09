@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "licencpp"
+dynamic = ["version"]
+description = "Generate an ORT-compatible SPDX document from a vcpkg manifest"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE.md"]
+requires-python = ">=3.10"
+authors = [{ name = "Stefano Sinigardi" }]
+dependencies = ["PyYAML>=6"]
+
+[project.scripts]
+licencpp = "licencpp.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff", "spdx-tools", "pyinstaller"]
+
+[tool.hatch.version]
+path = "src/licencpp/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/licencpp"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+extend-exclude = ["legacy_licencpp.py"]  # removed in Task 3
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "--strict-markers"
+markers = ["integration: needs a bootstrapped vcpkg (VCPKG_ROOT)"]

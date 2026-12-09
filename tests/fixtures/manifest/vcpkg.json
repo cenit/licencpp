@@ -1,0 +1,13 @@
+{
+  "name": "demo-app",
+  "version-semver": "1.2.3",
+  "license": "MIT",
+  "builtin-baseline": "89dc8be6dbcf18482a5a1bf86a2f4615c939b0fb",
+  "dependencies": [
+    "fmt",
+    { "name": "ffmpeg", "default-features": false, "features": ["gpl", "x264"] },
+    { "name": "protobuf", "host": true },
+    { "name": "curl", "default-features": false, "features": ["ssl"] }
+  ],
+  "overrides": [ { "name": "zlib", "version": "1.2.13" } ]
+}

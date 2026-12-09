@@ -1,0 +1,352 @@
+{
+  "vcpkg-cmake:x64-windows": {
+    "name": "vcpkg-cmake",
+    "triplet": "x64-windows",
+    "version": "2024-04-23",
+    "port-version": 0,
+    "features": [],
+    "depth": 5,
+    "host-only": true,
+    "license": "MIT",
+    "dependencies": []
+  },
+  "vcpkg-cmake-get-vars:x64-windows": {
+    "name": "vcpkg-cmake-get-vars",
+    "triplet": "x64-windows",
+    "version": "2024-09-22",
+    "port-version": 0,
+    "features": [],
+    "depth": 4,
+    "host-only": true,
+    "license": "MIT",
+    "dependencies": [
+      {
+        "name": "vcpkg-cmake",
+        "triplet": "x64-windows",
+        "host": true
+      }
+    ]
+  },
+  "vcpkg-cmake-config:x64-windows": {
+    "name": "vcpkg-cmake-config",
+    "triplet": "x64-windows",
+    "version": "2024-05-23",
+    "port-version": 0,
+    "features": [],
+    "depth": 3,
+    "host-only": true,
+    "license": "MIT",
+    "dependencies": []
+  },
+  "openssl:x64-linux": {
+    "name": "openssl",
+    "triplet": "x64-linux",
+    "version": "3.5.0",
+    "port-version": 1,
+    "features": [],
+    "depth": 1,
+    "host-only": false,
+    "license": "Apache-2.0",
+    "homepage": "https://www.openssl.org",
+    "dependencies": [
+      {
+        "name": "vcpkg-cmake",
+        "triplet": "x64-windows",
+        "host": true
+      },
+      {
+        "name": "vcpkg-cmake-config",
+        "triplet": "x64-windows",
+        "host": true
+      },
+      {
+        "name": "vcpkg-cmake-get-vars",
+        "triplet": "x64-windows",
+        "host": true
+      }
+    ]
+  },
+  "zlib:x64-linux": {
+    "name": "zlib",
+    "triplet": "x64-linux",
+    "version": "1.2.13",
+    "port-version": 0,
+    "features": [],
+    "depth": 1,
+    "host-only": false,
+    "license": "Zlib",
+    "homepage": "https://www.zlib.net/",
+    "dependencies": [
+      {
+        "name": "vcpkg-cmake",
+        "triplet": "x64-windows",
+        "host": true
+      }
+    ]
+  },
+  "curl:x64-linux": {
+    "name": "curl",
+    "triplet": "x64-linux",
+    "version": "8.14.0",
+    "port-version": 0,
+    "features": [
+      "openssl",
+      "ssl"
+    ],
+    "depth": 0,
+    "host-only": false,
+    "license": "BSD-3-Clause AND ISC AND curl",
+    "homepage": "https://curl.se/",
+    "dependencies": [
+      {
+        "name": "openssl",
+        "triplet": "x64-linux",
+        "host": false
+      },
+      {
+        "name": "vcpkg-cmake",
+        "triplet": "x64-windows",
+        "host": true
+      },
+      {
+        "name": "vcpkg-cmake-config",
+        "triplet": "x64-windows",
+        "host": true
+      },
+      {
+        "name": "zlib",
+        "triplet": "x64-linux",
+        "host": false
+      }
+    ]
+  },
+  "vcpkg-make:x64-windows": {
+    "name": "vcpkg-make",
+    "triplet": "x64-windows",
+    "version": "2025-04-25",
+    "port-version": 0,
+    "features": [],
+    "depth": 2,
+    "host-only": true,
+    "license": "LicenseRef-vcpkg-null",
+    "dependencies": [
+      {
+        "name": "vcpkg-cmake-get-vars",
+        "triplet": "x64-windows",
+        "host": true
+      }
+    ]
+  },
+  "x264:x64-linux": {
+    "name": "x264",
+    "triplet": "x64-linux",
+    "version": "0.164.3108",
+    "port-version": 2,
+    "features": [
+      "asm",
+      "gpl"
+    ],
+    "depth": 1,
+    "host-only": false,
+    "license": "GPL-2.0-or-later",
+    "homepage": "https://www.videolan.org/developers/x264.html",
+    "dependencies": [
+      {
+        "name": "vcpkg-make",
+        "triplet": "x64-windows",
+        "host": true
+      }
+    ]
+  },
+  "vcpkg-tool-meson:x64-windows": {
+    "name": "vcpkg-tool-meson",
+    "triplet": "x64-windows",
+    "version": "1.7.2",
+    "port-version": 0,
+    "features": [],
+    "depth": 3,
+    "host-only": true,
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/mesonbuild/meson",
+    "dependencies": [
+      {
+        "name": "vcpkg-cmake-get-vars",
+        "triplet": "x64-windows",
+        "host": false
+      }
+    ]
+  },
+  "pkgconf:x64-windows": {
+    "name": "pkgconf",
+    "triplet": "x64-windows",
+    "version": "2.4.3",
+    "port-version": 1,
+    "features": [],
+    "depth": 2,
+    "host-only": true,
+    "license": "LicenseRef-vcpkg-null",
+    "homepage": "https://github.com/pkgconf/pkgconf",
+    "dependencies": [
+      {
+        "name": "vcpkg-tool-meson",
+        "triplet": "x64-windows",
+        "host": true
+      }
+    ]
+  },
+  "vcpkg-pkgconfig-get-modules:x64-windows": {
+    "name": "vcpkg-pkgconfig-get-modules",
+    "triplet": "x64-windows",
+    "version": "2024-04-03",
+    "port-version": 0,
+    "features": [],
+    "depth": 1,
+    "host-only": true,
+    "license": "MIT",
+    "dependencies": [
+      {
+        "name": "pkgconf",
+        "triplet": "x64-windows",
+        "host": false
+      }
+    ]
+  },
+  "ffmpeg:x64-linux": {
+    "name": "ffmpeg",
+    "triplet": "x64-linux",
+    "version": "7.1.1",
+    "port-version": 2,
+    "features": [
+      "gpl",
+      "x264"
+    ],
+    "depth": 0,
+    "host-only": false,
+    "license": "LicenseRef-vcpkg-null",
+    "homepage": "https://ffmpeg.org",
+    "dependencies": [
+      {
+        "name": "vcpkg-cmake-get-vars",
+        "triplet": "x64-windows",
+        "host": true
+      },
+      {
+        "name": "vcpkg-pkgconfig-get-modules",
+        "triplet": "x64-windows",
+        "host": true
+      },
+      {
+        "name": "x264",
+        "triplet": "x64-linux",
+        "host": false
+      }
+    ]
+  },
+  "fmt:x64-linux": {
+    "name": "fmt",
+    "triplet": "x64-linux",
+    "version": "11.0.2",
+    "port-version": 1,
+    "features": [],
+    "depth": 0,
+    "host-only": false,
+    "license": "MIT",
+    "homepage": "https://github.com/fmtlib/fmt",
+    "dependencies": [
+      {
+        "name": "vcpkg-cmake",
+        "triplet": "x64-windows",
+        "host": true
+      },
+      {
+        "name": "vcpkg-cmake-config",
+        "triplet": "x64-windows",
+        "host": true
+      }
+    ]
+  },
+  "abseil:x64-windows": {
+    "name": "abseil",
+    "triplet": "x64-windows",
+    "version": "20250127.1",
+    "port-version": 1,
+    "features": [],
+    "depth": 2,
+    "host-only": true,
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/abseil/abseil-cpp",
+    "dependencies": [
+      {
+        "name": "vcpkg-cmake",
+        "triplet": "x64-windows",
+        "host": true
+      },
+      {
+        "name": "vcpkg-cmake-config",
+        "triplet": "x64-windows",
+        "host": true
+      }
+    ]
+  },
+  "utf8-range:x64-windows": {
+    "name": "utf8-range",
+    "triplet": "x64-windows",
+    "version": "5.29.3",
+    "port-version": 0,
+    "features": [],
+    "depth": 1,
+    "host-only": true,
+    "license": "MIT",
+    "homepage": "https://github.com/protocolbuffers/protobuf",
+    "dependencies": [
+      {
+        "name": "abseil",
+        "triplet": "x64-windows",
+        "host": false
+      },
+      {
+        "name": "vcpkg-cmake",
+        "triplet": "x64-windows",
+        "host": true
+      },
+      {
+        "name": "vcpkg-cmake-config",
+        "triplet": "x64-windows",
+        "host": true
+      }
+    ]
+  },
+  "protobuf:x64-windows": {
+    "name": "protobuf",
+    "triplet": "x64-windows",
+    "version": "5.29.3",
+    "port-version": 0,
+    "features": [],
+    "depth": 0,
+    "host-only": true,
+    "license": "BSD-3-Clause",
+    "homepage": "https://github.com/protocolbuffers/protobuf",
+    "dependencies": [
+      {
+        "name": "abseil",
+        "triplet": "x64-windows",
+        "host": false
+      },
+      {
+        "name": "utf8-range",
+        "triplet": "x64-windows",
+        "host": false
+      },
+      {
+        "name": "vcpkg-cmake",
+        "triplet": "x64-windows",
+        "host": true
+      },
+      {
+        "name": "vcpkg-cmake-config",
+        "triplet": "x64-windows",
+        "host": true
+      }
+    ]
+  }
+}
