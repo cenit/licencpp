@@ -14,6 +14,7 @@ from typing import NoReturn
 
 from . import __version__
 from .depend_info import DependInfoError, parse_depend_info
+from .installed import InstalledTreeError, read_installed
 from .manifest import ManifestError, load_project
 from .model import Port
 from .spdx import build_document, write_document
@@ -64,6 +65,13 @@ def build_parser() -> argparse.ArgumentParser:
         "vcpkg-executable",
         metavar="PATH",
         help="vcpkg executable (default: $VCPKG_ROOT/vcpkg, else vcpkg on PATH)",
+    )
+    _add(
+        parser,
+        "from-installed",
+        metavar="DIR",
+        help="build the document from this vcpkg installed tree (what was built) "
+        "instead of running vcpkg; requires --triplet",
     )
     _add(parser, "triplet", metavar="T", help="target triplet")
     _add(parser, "host-triplet", metavar="T", help="host triplet")
@@ -151,7 +159,44 @@ def _absolute(value: str) -> str:
     return str(Path(value).resolve())
 
 
+# Options that only make sense when vcpkg runs, with the test that says they were given.
+_VCPKG_ONLY = (
+    ("--exclude-host", lambda a: a.exclude_host),
+    ("--project-features", lambda a: a.project_features),
+    ("--overlay-ports", lambda a: a.overlay_ports),
+    ("--host-triplet", lambda a: a.host_triplet),
+    ("--mermaid", lambda a: a.mermaid),
+    ("--dependencies-dgml", lambda a: a.dependencies_dgml),
+)
+
+
+def check_installed_options(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if not args.from_installed:
+        return
+    if not args.triplet:
+        parser.error("--from-installed requires --triplet")
+    for flag, given in _VCPKG_ONLY:
+        if given(args):
+            parser.error(f"{flag} cannot be used with --from-installed: vcpkg is not run")
+
+
+def run_installed(args: argparse.Namespace) -> RunResult:
+    project = load_project(Path(args.project_vcpkg_json))
+    ports = read_installed(Path(args.from_installed), args.triplet)
+    document = build_document(
+        project,
+        ports,
+        created=datetime.now(timezone.utc),
+        namespace_uuid=str(uuid.uuid4()),
+        tool_version=__version__,
+    )
+    write_document(document, Path(args.output))
+    return RunResult(ports, [p for p in ports if not p.license], 0)
+
+
 def run(args: argparse.Namespace) -> RunResult:
+    if args.from_installed:
+        return run_installed(args)
     manifest = Path(args.project_vcpkg_json)
     project = load_project(manifest)
     vcpkg = find_vcpkg(args.vcpkg_executable)
@@ -205,12 +250,14 @@ def print_summary(args: argparse.Namespace, result: RunResult) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    check_installed_options(parser, args)
     _err(f"licencpp {__version__}")
     _announce_deprecated(args)
     try:
         result = run(args)
-    except (ManifestError, DependInfoError, VcpkgError, OSError) as exc:
+    except (ManifestError, DependInfoError, VcpkgError, InstalledTreeError, OSError) as exc:
         _err(f"licencpp: error: {exc}")
         return EXIT_ERROR
     print_summary(args, result)

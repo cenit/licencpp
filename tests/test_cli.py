@@ -306,3 +306,102 @@ def test_help_exits_0(capsys):
         main(["--help"])
     assert exc.value.code == 0
     assert "usage:" in capsys.readouterr().out
+
+
+INSTALLED = FIXTURES / "installed"
+
+
+def run_installed(project: Path, *extra: str, vcpkg: str = "does-not-exist/vcpkg") -> int:
+    return main(
+        [
+            "--project-vcpkg-json",
+            str(project / "vcpkg.json"),
+            "--vcpkg-executable",
+            vcpkg,
+            "--from-installed",
+            str(INSTALLED),
+            *extra,
+        ]
+    )
+
+
+def test_from_installed_writes_valid_document(project, tmp_path, capsys):
+    assert run_installed(project, "--triplet", "x64-windows") == 0
+    out = Path("project_spdx_document.spdx.yaml")
+    assert validate_full_spdx_document(parse_file(str(out))) == []
+    text = out.read_text(encoding="utf-8")
+    assert "benchmark" in text and "libwebp" in text
+    assert not (tmp_path / "calls.jsonl").exists()  # vcpkg never ran
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "5 ports in the document" in captured.err
+
+
+def test_from_installed_snake_case_spelling(project):
+    rc = main(
+        [
+            "--project_vcpkg_json", str(project / "vcpkg.json"),
+            "--from_installed", str(INSTALLED),
+            "--triplet", "x64-windows",
+        ]
+    )  # fmt: skip
+    assert rc == 0
+
+
+def test_from_installed_requires_triplet(project, capsys):
+    with pytest.raises(SystemExit) as exc:
+        run_installed(project)
+    assert exc.value.code == 1
+    assert "--triplet" in capsys.readouterr().err
+    assert not Path("project_spdx_document.spdx.yaml").exists()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--exclude-host"],
+        ["--project-features", "a"],
+        ["--overlay-ports", "ov"],
+        ["--host-triplet", "x64-windows"],
+        ["--mermaid"],
+        ["--dependencies-dgml", "g.dgml"],
+    ],
+)
+def test_from_installed_rejects_vcpkg_options(project, tmp_path, capsys, extra):
+    with pytest.raises(SystemExit) as exc:
+        run_installed(project, "--triplet", "x64-windows", *extra)
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert extra[0] in err and "--from-installed" in err
+    assert not (tmp_path / "calls.jsonl").exists()
+    assert not Path("project_spdx_document.spdx.yaml").exists()
+
+
+def test_from_installed_missing_tree_exits_1(project, tmp_path, capsys):
+    rc = main(
+        [
+            "--project-vcpkg-json", str(project / "vcpkg.json"),
+            "--from-installed", str(tmp_path / "nowhere"),
+            "--triplet", "x64-windows",
+        ]
+    )  # fmt: skip
+    assert rc == 1
+    assert "share" in capsys.readouterr().err
+
+
+def test_from_installed_strict(project, tmp_path, capsys):
+    tree = tmp_path / "tree"
+    shutil.copytree(INSTALLED, tree)
+    spdx = tree / "x64-windows" / "share" / "gtest" / "vcpkg.spdx.json"
+    data = json.loads(spdx.read_text(encoding="utf-8"))
+    for package in data["packages"]:
+        package["licenseConcluded"] = "NOASSERTION"
+    spdx.write_text(json.dumps(data), encoding="utf-8")
+    argv = [
+        "--project-vcpkg-json", str(project / "vcpkg.json"),
+        "--from-installed", str(tree),
+        "--triplet", "x64-windows",
+    ]  # fmt: skip
+    assert main(argv) == 0
+    assert main([*argv, "--strict"]) == 2
+    assert "gtest 1.17.0#1: vcpkg concluded no license" in capsys.readouterr().err
