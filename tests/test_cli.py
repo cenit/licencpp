@@ -279,3 +279,30 @@ class TestFindVcpkg:
         monkeypatch.setenv("PATH", str(tmp_path))
         with pytest.raises(VcpkgError):
             find_vcpkg(None)
+
+
+def test_features_are_stripped(project, launcher, tmp_path):
+    assert run(project, launcher, "--project-features", " a ; b , c ") == 0
+    argv = calls(tmp_path)[0]["argv"]
+    assert [a for a in argv if a.startswith("--x-feature=")] == [
+        "--x-feature=a",
+        "--x-feature=b",
+        "--x-feature=c",
+    ]
+
+
+@pytest.mark.parametrize("argv", [["--bogus-option"], ["--triplet"]])
+def test_usage_errors_exit_1(argv, capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "usage:" in captured.err
+
+
+def test_help_exits_0(capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["--help"])
+    assert exc.value.code == 0
+    assert "usage:" in capsys.readouterr().out

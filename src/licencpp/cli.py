@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NoReturn
 
 from . import __version__
 from .depend_info import DependInfoError, parse_depend_info
@@ -37,8 +38,16 @@ def _add(parser: argparse.ArgumentParser, name: str, **kwargs) -> None:
     parser.add_argument(*flags, dest=name.replace("-", "_"), **kwargs)
 
 
+class _Parser(argparse.ArgumentParser):
+    """Usage errors exit with 1: status 2 is reserved for a --strict violation."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_ERROR, f"{self.prog}: error: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="licencpp",
         description="Generate an ORT-compatible SPDX document from a vcpkg manifest.",
     )
@@ -118,7 +127,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def split_features(value: str) -> list[str]:
-    return [f for f in value.replace(",", ";").split(";") if f.strip()]
+    return [f.strip() for f in value.replace(",", ";").split(";") if f.strip()]
 
 
 @dataclass
