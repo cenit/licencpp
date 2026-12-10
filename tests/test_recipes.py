@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -184,3 +185,76 @@ def test_shallow_or_broken_repository_gives_no_recipe(tmp_path):
     manifest = write_manifest(tmp_path / "app", {})
     with recipe_finder(manifest, root, cache=tmp_path / "c") as finder:
         assert finder.find("fmt", "1.0") is None
+
+
+def registry_config(baseline: str, *registries: list[str]) -> dict:
+    return {
+        "registries": [
+            {"kind": "git", "repository": f"https://example.invalid/r{i}.git",
+             "baseline": baseline, "packages": packages}
+            for i, packages in enumerate(registries)
+        ]
+    }  # fmt: skip
+
+
+def test_registry_precedence_exact_longest_prefix_then_first(tmp_path, monkeypatch):
+    from licencpp import recipes
+
+    seen = []
+    monkeypatch.setattr(
+        recipes.RecipeFinder,
+        "_from_registry",
+        lambda self, registry, name, wanted: seen.append(
+            (name, registry.get("repository", registry.get("kind")))
+        ),
+    )
+    config = registry_config("b", ["boost-*", "zlib"], ["boost-graph"], ["b*"], ["zlib"])
+    manifest = write_manifest(tmp_path / "app", {}, config)
+    with recipe_finder(manifest, None, cache=tmp_path) as finder:
+        for name in ("boost-graph", "boost-any", "bzip2", "zlib", "curl"):
+            finder.find(name, "1")
+    assert seen == [
+        ("boost-graph", "https://example.invalid/r1.git"),  # exact beats any prefix
+        ("boost-any", "https://example.invalid/r0.git"),  # longer prefix wins
+        ("bzip2", "https://example.invalid/r2.git"),
+        ("zlib", "https://example.invalid/r0.git"),  # same rank: first registry
+        ("curl", "builtin"),  # no match: the default registry
+    ]
+
+
+def test_reader_skips_non_blob_bodies_and_warns_once_on_an_unreadable_repository(tmp_path):
+    from licencpp.recipes import _GitReader
+
+    root = tmp_path / "repo"
+    make_registry(root, [("fmt", "1.0", 0)])
+    reader = _GitReader(["-C", str(root)], "repo")
+    try:
+        assert reader.read("HEAD:ports") is None  # a tree, body discarded
+        assert reader.read("HEAD:ports/fmt/vcpkg.json") is not None  # still in step
+        assert reader.read("HEAD:no-such-file") is None
+        assert reader.read("HEAD:ports/fmt/portfile.cmake") is not None
+    finally:
+        reader.close()
+    warnings = []
+    broken = _GitReader(["-C", str(tmp_path / "not-a-repo")], "nowhere", warnings.append)
+    try:
+        assert broken.read("HEAD:x") is None
+        assert broken.read("HEAD:y") is None
+    finally:
+        broken.close()
+    assert len(warnings) == 1 and "nowhere" in warnings[0]
+
+
+def test_vcpkg_root_for_a_bare_name_on_path(tmp_path, monkeypatch):
+    from licencpp.recipes import vcpkg_root_for
+
+    root = tmp_path / "vcpkg"
+    root.mkdir()
+    (root / ".vcpkg-root").write_text("", "utf-8")
+    exe = root / ("vcpkg.exe" if os.name == "nt" else "vcpkg")
+    exe.write_text("", "utf-8")
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", str(root))
+    monkeypatch.delenv("VCPKG_ROOT", raising=False)
+    assert vcpkg_root_for("vcpkg") == root.resolve()
+    assert vcpkg_root_for(str(tmp_path / "elsewhere" / "vcpkg")) is None

@@ -140,18 +140,25 @@ The source location is read from the portfile, which is not run:
 | `vcpkg_from_git(URL u REF x)` | `git+u@x` |
 | `vcpkg_download_distfile(URLS u ...)` | the first URL, only when the portfile has none of the calls above |
 
-`${VERSION}` and simple `set(NAME value)` definitions are resolved; a `REF` that needs
-more is left out (the repository stays), a URL that needs more gives no location.
+When the portfile downloads several Git repositories, the port's source is the one
+extracted into `SOURCE_PATH`, the folder every port builds from; the others are helpers
+(CMake wrappers, interface files). `${VERSION}` (the port's version, or the portfile's
+own literal `set(VERSION ...)`) and simple `set(NAME value)` definitions are resolved;
+a `REF` that needs more is left out (the repository stays), a URL that needs more gives
+no location. A source that depends on a feature (a different branch for a feature,
+say) is not resolved: the portfile is read, not run, and the first matching call wins.
 When the recipe gives no location and the port's `homepage` is itself a repository on
 github.com, gitlab.com or bitbucket.org, `downloadLocation` is that repository without
-a revision. Ports without sources of their own (vcpkg's helper ports, meta ports such
-as `opencv`) stay `NOASSERTION`. The summary counts them.
+a revision. Ports without sources of their own (most of vcpkg's helper ports, meta
+ports such as `opencv`) stay `NOASSERTION`; a helper port that downloads a build tool
+(`vcpkg-make` downloads automake) reports that tool. The summary counts the ports with
+no location and the ports with no description.
 
 In the installed mode both come from the port's `vcpkg.spdx.json`: the `description` of
-the port package, and the `downloadLocation` vcpkg recorded for the first source it
-downloaded (its `SPDXRef-resource-*` packages), for example
-`git+https://github.com/google/googletest@v1.17.0`. That is the exact source that was
-built.
+the port package, and the first source vcpkg recorded in its `SPDXRef-resource-*`
+packages, for example `git+https://github.com/google/googletest@v1.17.0`. vcpkg derives
+those from the portfile text too, so a value with an unexpanded `${...}`, or one that is
+not a URL, is skipped.
 
 ### Versions
 

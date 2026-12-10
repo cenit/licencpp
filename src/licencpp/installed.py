@@ -13,6 +13,7 @@ from .portfile import homepage_location
 
 NO_LICENSE_NOTE = "vcpkg concluded no license for this port"
 _EMPTY_LICENSES = {"", "NOASSERTION", "NONE"}
+_SOURCE = re.compile(r"^([a-z]+\+)?https?://\S+$")
 
 
 class InstalledTreeError(Exception):
@@ -63,7 +64,9 @@ def _read_port(directory: Path, triplet: str) -> dict | None:
         for p in packages
         if str(p.get("SPDXID", "")).startswith("SPDXRef-resource-")
     ]
-    source = next((r for r in resources if r and r not in _EMPTY_LICENSES), None)
+    # vcpkg-tool derives these from the portfile text: an unexpanded ${...} or
+    # anything that is not a URL is no location.
+    source = next((r for r in resources if _SOURCE.match(r) and "${" not in r), None)
     description = (port_pkg or {}).get("description")
     return {
         "name": name or directory.name,

@@ -17,8 +17,9 @@ Two gaps of the ORT report found on the first real project.
   (`git+https://github.com/fmtlib/fmt.git@11.0.2`, or an archive URL). In the
   installed mode both come from vcpkg's own `vcpkg.spdx.json`. See
   [Sources and descriptions](docs/output.md#sources-and-descriptions).
-- The summary counts the ports with no known source location; `--verbose` shows each
-  port's source.
+- The summary counts the ports with no known source location and with no description;
+  `--verbose` shows each port's source. A warning says when Git cannot read the vcpkg
+  checkout or vcpkg's registry cache, which leaves those fields out.
 
 ### Fixed
 

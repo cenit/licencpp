@@ -213,3 +213,19 @@ def test_source_falls_back_to_a_repository_homepage(tmp_path):
     ports = by_name(read_installed(tmp_path, TRIPLET))
     assert ports["a"].download_location == "git+https://github.com/o/a.git"
     assert ports["b"].download_location is None
+
+
+def test_unexpanded_or_non_url_resources_are_no_source(tmp_path):
+    write_spdx(tmp_path, "meson", [
+        {"SPDXID": "SPDXRef-port", "name": "meson", "versionInfo": "1"},
+        {"SPDXID": "SPDXRef-resource-0", "name": "x", "downloadLocation": "${download_urls}"},
+        {"SPDXID": "SPDXRef-resource-1", "name": "y", "downloadLocation": "https://x.org/${P}.patch"},
+        {"SPDXID": "SPDXRef-resource-2", "name": "z", "downloadLocation": "https://x.org/m-1.tar.gz"},
+    ])  # fmt: skip
+    write_spdx(tmp_path, "only-bad", [
+        {"SPDXID": "SPDXRef-port", "name": "only-bad", "versionInfo": "1"},
+        {"SPDXID": "SPDXRef-resource-0", "name": "x", "downloadLocation": "${URLS}"},
+    ])  # fmt: skip
+    ports = by_name(read_installed(tmp_path, TRIPLET))
+    assert ports["meson"].download_location == "https://x.org/m-1.tar.gz"
+    assert ports["only-bad"].download_location is None

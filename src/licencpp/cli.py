@@ -195,6 +195,10 @@ def check_installed_options(parser: argparse.ArgumentParser, args: argparse.Name
             parser.error(f"{flag} cannot be used with --from-installed: vcpkg is not run")
 
 
+def _warning(text: str) -> None:
+    _err(f"licencpp: warning: {text}")
+
+
 def add_recipe(port: Port, recipe: Recipe | None) -> Port:
     """Description and source location from the port's recipe, else from its homepage."""
     description = recipe.description if recipe else None
@@ -250,7 +254,8 @@ def run(args: argparse.Namespace) -> RunResult:
     ports = mark_direct(
         parse_depend_info(text), direct_dependency_names(manifest, common["features"])
     )
-    with recipe_finder(manifest, vcpkg_root_for(vcpkg), common["overlay_ports"]) as finder:
+    root = vcpkg_root_for(vcpkg)
+    with recipe_finder(manifest, root, common["overlay_ports"], warn=_warning) as finder:
         ports = [add_recipe(port, finder.find(port.name, port.version)) for port in ports]
     host_only = sum(1 for p in ports if p.host_only)
     if args.exclude_host:
@@ -278,6 +283,7 @@ def run(args: argparse.Namespace) -> RunResult:
 
 def print_summary(args: argparse.Namespace, result: RunResult) -> None:
     unsourced = sum(1 for p in result.ports if not p.download_location)
+    undescribed = sum(1 for p in result.ports if not p.description)
     if args.verbose:
         for port in result.ports:
             _err(
@@ -289,6 +295,7 @@ def print_summary(args: argparse.Namespace, result: RunResult) -> None:
         f"{len(result.unlicensed)} with no license"
         + (f", {len(result.missing)} with no vcpkg.spdx.json" if result.missing else "")
         + (f", {unsourced} with no known source location" if unsourced else "")
+        + (f", {undescribed} with no description" if undescribed else "")
         + f"; written to {args.output}"
     )
     for port in result.unlicensed:

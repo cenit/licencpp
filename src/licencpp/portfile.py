@@ -129,10 +129,12 @@ def source_location(portfile: str, version: str | None) -> str | None:
     used only when the portfile downloads no Git repository.
     """
     text = _strip_comments(portfile)
-    variables = {name: value for name, value in _SET.findall(text) if "${" not in value}
-    if version:
-        variables["VERSION"] = version
+    # vcpkg sets VERSION before the portfile runs; a literal set(VERSION x) in
+    # the portfile replaces it, as it does in CMake.
+    variables = {"VERSION": version} if version else {}
+    variables.update({name: value for name, value in _SET.findall(text) if "${" not in value})
     archive = None
+    vcs: list[tuple[bool, str]] = []
     for match in _CALL.finditer(text):
         call = match.group(1).lower()
         tokens = _arguments(text, match.end())
@@ -141,7 +143,13 @@ def source_location(portfile: str, version: str | None) -> str | None:
             continue
         location = _vcs_location(call, tokens, variables)
         if location:
-            return location
+            vcs.append((_values(tokens, "OUT_SOURCE_PATH")[:1] == ["SOURCE_PATH"], location))
+    # The port's own source is the one extracted into SOURCE_PATH, the name
+    # every vcpkg port builds from; other calls fetch helpers (CMake wrappers,
+    # IDL files, tools). Without such a call, the first Git source.
+    main = [location for is_main, location in vcs if is_main]
+    if main or vcs:
+        return (main or [location for _, location in vcs])[0]
     return archive
 
 

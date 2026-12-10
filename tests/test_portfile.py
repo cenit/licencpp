@@ -121,3 +121,24 @@ def test_no_source():
 )
 def test_homepage_location(homepage, expected):
     assert homepage_location(homepage) == expected
+
+
+def test_a_literal_set_version_in_the_portfile_wins():
+    portfile = """
+set(VERSION ed2c21cbd6ef)
+vcpkg_download_distfile(ARCHIVE
+    URLS "http://lemon.example/hg/lemon/archive/${VERSION}.zip"
+    FILENAME "lemon-${VERSION}.zip"
+)
+"""
+    assert source_location(portfile, "2019-06-13") == (
+        "http://lemon.example/hg/lemon/archive/ed2c21cbd6ef.zip"
+    )
+
+
+def test_the_call_extracted_into_source_path_is_the_port_source():
+    portfile = """
+vcpkg_from_github(OUT_SOURCE_PATH IDL_PATH REPO acme/idl REF v1)
+vcpkg_from_github(OUT_SOURCE_PATH SOURCE_PATH REPO acme/client REF v2)
+"""
+    assert source_location(portfile, "2") == "git+https://github.com/acme/client.git@v2"

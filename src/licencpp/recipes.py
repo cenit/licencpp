@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -30,6 +31,9 @@ from pathlib import Path
 from .portfile import source_location
 
 VERSION_KEYS = ("version", "version-semver", "version-date", "version-string")
+# Never prompt for credentials, never fetch a missing object (partial clones):
+# licencpp reads what is on disk and nothing else.
+_GIT_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1"}
 _MICROSOFT_VCPKG = re.compile(r"^https?://github\.com/microsoft/vcpkg(\.git)?/?$", re.IGNORECASE)
 
 
@@ -58,8 +62,10 @@ def _entry_version(entry: dict) -> tuple[str | None, int]:
 class _GitReader:
     """Read blobs of one repository through a single ``git cat-file --batch``."""
 
-    def __init__(self, args: list[str]) -> None:
+    def __init__(self, args: list[str], where: str, warn=None) -> None:
         self._args = args
+        self._where = where
+        self._warn = warn
         self._process: subprocess.Popen[bytes] | None = None
         self._broken = False
 
@@ -73,17 +79,26 @@ class _GitReader:
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
+                    env=_GIT_ENV,
                 )
             assert self._process.stdin and self._process.stdout
             self._process.stdin.write(spec.encode("utf-8") + b"\n")
             self._process.stdin.flush()
-            header = self._process.stdout.readline().decode("utf-8", "replace").split()
-            if len(header) != 3 or header[1] != "blob":
-                return None
+            line = self._process.stdout.readline()
+            if not line:  # git exited: not a repository it can read
+                raise OSError("git cat-file ended")
+            header = line.decode("utf-8", "replace").split()
+            if len(header) != 3:
+                return None  # "<spec> missing" or "ambiguous"
             data = self._process.stdout.read(int(header[2]))
             self._process.stdout.read(1)
-            return data
+            return data if header[1] == "blob" else None
         except (OSError, ValueError):
+            if not self._broken and self._warn:
+                self._warn(
+                    f"git cannot read {self._where}: descriptions and source locations "
+                    "of the ports in it are left out"
+                )
             self._broken = True
             return None
 
@@ -95,6 +110,10 @@ class _GitReader:
                 self._process.wait(timeout=10)
             except (OSError, subprocess.TimeoutExpired):
                 self._process.kill()
+                self._process.wait()
+            finally:
+                if self._process.stdout:
+                    self._process.stdout.close()
 
 
 def registries_cache() -> Path:
@@ -132,7 +151,9 @@ class RecipeFinder:
         vcpkg_root: Path | None,
         overlay_ports: Sequence[str] = (),
         cache: Path | None = None,
+        warn=None,
     ) -> None:
+        self._warn = warn
         self._root = vcpkg_root
         self._cache = cache if cache is not None else registries_cache()
         self._readers: dict[str, _GitReader] = {}
@@ -151,7 +172,7 @@ class RecipeFinder:
         overlays += [
             Path(p) for p in os.environ.get("VCPKG_OVERLAY_PORTS", "").split(os.pathsep) if p
         ]
-        for entry in config.get("overlay-ports", []) or []:
+        for entry in _list(config.get("overlay-ports")):
             if isinstance(entry, str):
                 overlays.append((config_dir / entry).resolve())
         self._overlays = overlays
@@ -187,10 +208,10 @@ class RecipeFinder:
     def _registry_for(self, name: str) -> dict | None:
         best: tuple[int, int] | None = None
         chosen: dict | None = None
-        for registry in self._config.get("registries", []) or []:
+        for registry in _list(self._config.get("registries")):
             if not isinstance(registry, dict):
                 continue
-            for pattern in registry.get("packages", []) or []:
+            for pattern in _list(registry.get("packages")):
                 if not isinstance(pattern, str):
                     continue
                 if pattern == name:
@@ -217,7 +238,9 @@ class RecipeFinder:
         ):
             if self._root is None:
                 return None
-            reader = self._reader("root", ["-C", str(self._root)])
+            reader = self._reader(
+                "root", ["-C", str(self._root)], f"the vcpkg checkout {self._root}"
+            )
             versions = _load_json(_read_text(self._root / _versions_path(name)))
             if versions is None and registry.get("baseline"):
                 versions = _load_json(reader.read(f"{registry['baseline']}:{_versions_path(name)}"))
@@ -226,7 +249,9 @@ class RecipeFinder:
             git_dir = self._cache / "git"
             if not git_dir.is_dir():
                 return None
-            reader = self._reader("cache", ["-C", str(git_dir)])
+            reader = self._reader(
+                "cache", ["-C", str(git_dir)], f"vcpkg's registry cache {git_dir}"
+            )
             prefix = str(registry.get("path", "")).strip("/")
             prefix = f"{prefix}/" if prefix else ""
             versions = _load_json(
@@ -257,10 +282,14 @@ class RecipeFinder:
         portfile = _read_text(directory / "portfile.cmake")
         return _recipe(manifest, portfile, name, wanted)
 
-    def _reader(self, key: str, args: list[str]) -> _GitReader:
+    def _reader(self, key: str, args: list[str], where: str) -> _GitReader:
         if key not in self._readers:
-            self._readers[key] = _GitReader(args)
+            self._readers[key] = _GitReader(args, where, self._warn)
         return self._readers[key]
+
+
+def _list(value: object) -> list:
+    return value if isinstance(value, list) else []
 
 
 def _read_text(path: Path) -> str | None:
@@ -271,7 +300,7 @@ def _read_text(path: Path) -> str | None:
 
 
 def _matching_entry(versions: dict | None, wanted: tuple[str | None, int]) -> dict | None:
-    for entry in (versions or {}).get("versions", []) or []:
+    for entry in _list((versions or {}).get("versions")):
         if isinstance(entry, dict) and _entry_version(entry) == wanted:
             return entry
     return None
@@ -303,8 +332,9 @@ def recipe_finder(*args, **kwargs) -> Iterator[RecipeFinder]:
 
 def vcpkg_root_for(executable: str) -> Path | None:
     """The vcpkg root of an executable: its own directory when it holds .vcpkg-root."""
-    directory = Path(executable).resolve().parent
-    if (directory / ".vcpkg-root").exists():
+    path = executable if os.path.dirname(executable) else shutil.which(executable)
+    directory = Path(path).resolve().parent if path else None
+    if directory is not None and (directory / ".vcpkg-root").exists():
         return directory
     root = os.environ.get("VCPKG_ROOT")
     return Path(root) if root and Path(root).is_dir() else None

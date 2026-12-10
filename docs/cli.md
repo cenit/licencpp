@@ -82,8 +82,11 @@ stderr:
 - the notice for a deprecated option;
 - with `--verbose`, one line per port: name, version, licence and source location;
 - a summary: ports in the document, how many of them are host-only, how many have no
-  licence, how many have no known source location (when there are some), and where
-  the document was written;
+  licence, how many have no known source location and how many no description (each
+  when there are some), and where the document was written;
+- a warning when Git cannot read the vcpkg checkout or vcpkg's registry cache
+  (`safe.directory`, no Git installed): the ports read from there then have no
+  description and no source location;
 - one line per port with no licence, with the reason;
 - with `--strict` and such ports, a final line saying so;
 - in the installed mode, one warning per port that `vcpkg/status` lists as installed
@@ -122,13 +125,15 @@ licencpp --verbose
 
 ```text
 licencpp 1.0.0rc3
-  abseil 20250127.1#1: Apache-2.0
-  curl 8.14.0: BSD-3-Clause AND ISC AND curl
-  ffmpeg 7.1.1#2: no license
-  fmt 11.0.2#1: MIT
+  abseil 20250127.1#1: Apache-2.0; source git+https://github.com/abseil/abseil-cpp.git@20250127.1
+  curl 8.14.0: BSD-3-Clause AND ISC AND curl; source git+https://github.com/curl/curl.git
+  ffmpeg 7.1.1#2: no license; source git+https://github.com/ffmpeg/ffmpeg.git@n7.1.1
+  fmt 11.0.2#1: MIT; source git+https://github.com/fmtlib/fmt.git@11.0.2
   ...
-  zlib 1.2.13: Zlib
-15 ports in the document, 10 host-only, 3 with no license; written to project_spdx_document.spdx.yaml
+  vcpkg-cmake 2024-04-23: MIT; source unknown
+  ...
+  zlib 1.2.13: Zlib; source git+https://github.com/madler/zlib.git@v1.2.13
+15 ports in the document, 10 host-only, 3 with no license, 4 with no known source location, 5 with no description; written to project_spdx_document.spdx.yaml
   ffmpeg 7.1.1#2: the port declares "license": null (not expressible as an SPDX expression; see the port's copyright file)
   pkgconf 2.4.3#1: the port declares "license": null (not expressible as an SPDX expression; see the port's copyright file)
   vcpkg-make 2025-04-25: the port declares "license": null (not expressible as an SPDX expression; see the port's copyright file)
@@ -176,12 +181,12 @@ licencpp --from-installed /path/to/build/vcpkg_installed --triplet x64-windows -
 
 ```text
 licencpp 1.0.0rc3
-  benchmark 1.9.4: Apache-2.0
-  gtest 1.17.0#1: BSD-3-Clause
-  libwebp 1.6.0#2: BSD-3-Clause
-  vcpkg-cmake 2024-04-23: MIT
-  vcpkg-cmake-config 2024-05-23: MIT
-5 ports in the document, 0 host-only, 0 with no license; written to project_spdx_document.spdx.yaml
+  benchmark 1.9.4: Apache-2.0; source git+https://github.com/google/benchmark@v1.9.4
+  gtest 1.17.0#1: BSD-3-Clause; source git+https://github.com/google/googletest@v1.17.0
+  libwebp 1.6.0#2: BSD-3-Clause; source git+https://github.com/webmproject/libwebp@v1.6.0
+  vcpkg-cmake 2024-04-23: MIT; source unknown
+  vcpkg-cmake-config 2024-05-23: MIT; source unknown
+5 ports in the document, 0 host-only, 0 with no license, 2 with no known source location, 2 with no description; written to project_spdx_document.spdx.yaml
 ```
 
 In the installed mode vcpkg's own
