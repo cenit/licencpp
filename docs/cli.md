@@ -26,6 +26,7 @@ Both do the same. Examples below use the first.
 | `--project-features A;B` | none | Project features to enable, separated by `;` or `,`. Manifest mode only. |
 | `--overlay-ports PATH` | none | An overlay ports directory. Repeat the option for several. A relative path is made absolute. Manifest mode only. |
 | `--output PATH` | `project_spdx_document.spdx.yaml` | The SPDX document to write. A path ending in `.json` gives JSON, anything else gives YAML. Relative to the current directory. |
+| `--graph {tree,full,flat}` | `tree` | Which `DEPENDS_ON` relationships to write. `tree`: each port once, under the first port that needs it. `full`: every edge vcpkg reports; ORT expands the graph as a tree and can take hours on a dense one. `flat`: every port under the project. Each package's comment lists all its dependants in every mode. See [Relationships](output.md#relationships). |
 | `--exclude-host` | off | Leave host-only ports (build-time tools) out of the document. Manifest mode only. |
 | `--strict` | off | Exit with status 2 when any port in the document has no licence, or, in the installed mode, when a port that `vcpkg/status` lists as installed has no `vcpkg.spdx.json`. The document is still written. |
 | `--mermaid` | off | Also write the dependency graph as Mermaid, to `--dependencies-md`. Manifest mode only. |
@@ -119,7 +120,7 @@ licencpp --verbose
 ```
 
 ```text
-licencpp 1.0.0rc1
+licencpp 1.0.0rc2
   abseil 20250127.1#1: Apache-2.0
   curl 8.14.0: BSD-3-Clause AND ISC AND curl
   ffmpeg 7.1.1#2: no license
@@ -156,7 +157,7 @@ echo $?
 ```
 
 ```text
-licencpp 1.0.0rc1
+licencpp 1.0.0rc2
 6 ports in the document, 10 host-only, 1 with no license; written to project_spdx_document.spdx.yaml
   ffmpeg 7.1.1#2: the port declares "license": null (not expressible as an SPDX expression; see the port's copyright file)
 licencpp: --strict: 1 port(s) have no license
@@ -173,7 +174,7 @@ licencpp --from-installed /path/to/build/vcpkg_installed --triplet x64-windows -
 ```
 
 ```text
-licencpp 1.0.0rc1
+licencpp 1.0.0rc2
   benchmark 1.9.4: Apache-2.0
   gtest 1.17.0#1: BSD-3-Clause
   libwebp 1.6.0#2: BSD-3-Clause

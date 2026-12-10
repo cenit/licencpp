@@ -5,6 +5,32 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0rc2] - 2026-12-10
+
+Two defects of 1.0.0rc1 found on the first real project, a C++ application with 173
+ports.
+
+### Added
+
+- `--graph {tree,full,flat}`, default `tree`. Each package's comment gains
+  `direct dependency` and `required by: <ports>`, the complete list of its dependants
+  in every mode.
+
+### Changed
+
+- **The default relationships are a spanning tree, not every edge.** Each port
+  appears once, under the first port that needs it. 1.0.0rc1 wrote every edge, and
+  ORT's SPDX-document analyzer, which walks every path of the graph, did not finish
+  in two hours on that project (2.1 million paths for 1224 edges). `--graph full`
+  writes every edge as before.
+
+### Fixed
+
+- A direct dependency that another port also needs was not marked as direct: vcpkg
+  reports the longest path to a port as its depth, so only a direct dependency that
+  nothing else needs has depth 0. The manifest's own dependency list (with its
+  default features and `--project-features`) is now the source, in both modes.
+
 ## [1.0.0rc1] - 2026-12-09
 
 This is the 1.0.0rc1 rewrite. If you use 0.2.6, read "Changed" first.
@@ -130,6 +156,7 @@ This is the 1.0.0rc1 rewrite. If you use 0.2.6, read "Changed" first.
 
 - The paths to `vcpkg.json`, the ports and vcpkg itself are given on the command line.
 
+[1.0.0rc2]: https://github.com/cenit/licencpp/compare/v1.0.0rc1...v1.0.0rc2
 [1.0.0rc1]: https://github.com/cenit/licencpp/compare/v0.2.6...v1.0.0rc1
 [0.2.6]: https://github.com/cenit/licencpp/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/cenit/licencpp/compare/v0.2.4...v0.2.5

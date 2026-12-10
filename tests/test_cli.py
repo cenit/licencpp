@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from spdx_tools.spdx.parser.parse_anything import parse_file
 from spdx_tools.spdx.validation.document_validator import validate_full_spdx_document
 
@@ -440,3 +441,62 @@ def test_relative_vcpkg_root_is_made_absolute(project, tmp_path, monkeypatch):
     assert main(["--project-vcpkg-json", str(project / "vcpkg.json")]) == 0
     assert os.path.isabs(seen[0])
     assert Path(seen[0]) == (root / "vcpkg").resolve()
+
+
+def load_output(path: Path) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def depends_on(doc: dict) -> set[tuple[str, str]]:
+    return {
+        (r["spdxElementId"], r["relatedSpdxElement"])
+        for r in doc["relationships"]
+        if r["relationshipType"] == "DEPENDS_ON"
+    }
+
+
+def test_default_graph_is_a_tree(project, launcher):
+    assert run(project, launcher) == 0
+    doc = load_output(Path("project_spdx_document.spdx.yaml"))
+    targets = [b for _, b in depends_on(doc)]
+    assert len(targets) == len(set(targets)) == len(doc["packages"]) - 1
+
+
+def test_graph_full_and_flat(project, launcher):
+    assert run(project, launcher, "--graph", "full", "--output", "full.spdx.yaml") == 0
+    assert run(project, launcher, "--graph", "flat", "--output", "flat.spdx.yaml") == 0
+    assert run(project, launcher, "--output", "tree.spdx.yaml") == 0
+    full, flat, tree = (
+        depends_on(load_output(Path(f"{n}.spdx.yaml"))) for n in ("full", "flat", "tree")
+    )
+    assert {a for a, _ in flat} == {"SPDXRef-Package-demo-app"}
+    assert tree < full
+    assert len(flat) == len(tree) < len(full)
+
+
+def test_unknown_graph_is_a_usage_error(project, launcher, capsys):
+    with pytest.raises(SystemExit) as exc:
+        run(project, launcher, "--graph", "dense")
+    assert exc.value.code == 1
+    assert "--graph" in capsys.readouterr().err
+
+
+def test_manifest_dependency_that_others_also_need_is_direct(project, launcher):
+    # In the fixture zlib has depth 1 (curl needs it); here the manifest lists it too.
+    manifest = json.loads((project / "vcpkg.json").read_text(encoding="utf-8"))
+    manifest["dependencies"].append("zlib")
+    (project / "vcpkg.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert run(project, launcher) == 0
+    doc = load_output(Path("project_spdx_document.spdx.yaml"))
+    zlib = next(p for p in doc["packages"] if p["name"] == "zlib")
+    assert "direct dependency" in zlib["comment"]
+    assert "required by: curl" in zlib["comment"]
+    assert ("SPDXRef-Package-demo-app", "SPDXRef-Package-zlib") in depends_on(doc)
+
+
+def test_without_the_manifest_entry_zlib_is_not_direct(project, launcher):
+    assert run(project, launcher) == 0
+    doc = load_output(Path("project_spdx_document.spdx.yaml"))
+    zlib = next(p for p in doc["packages"] if p["name"] == "zlib")
+    assert "direct dependency" not in zlib["comment"]
+    assert ("SPDXRef-Package-curl", "SPDXRef-Package-zlib") in depends_on(doc)

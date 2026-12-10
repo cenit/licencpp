@@ -15,8 +15,8 @@ licencpp does not guess what the manifest means. It runs
 `vcpkg depend-info --format=json`, which resolves the baseline, version overrides,
 registries, overlay ports, features and triplets, and it reports what vcpkg
 reports: the resolved version of each port, its declared licence, the features
-enabled and the real dependency edges. Ports that vcpkg only needs at build time
-(host tools) are marked as such.
+enabled and what each port is required by. Ports that vcpkg only needs at build
+time (host tools) are marked as such.
 
 ## Quick start
 

@@ -95,10 +95,34 @@ jobs:
           name: spdx-document
           path: ${{ runner.temp }}/spdx/project_spdx_document.spdx.yaml
           if-no-files-found: error
+      # All of Boost: about 150 ports with a dense graph, for the ORT timing check.
+      - name: Run licencpp on the dense manifest
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+          VCPKG_DISABLE_METRICS: "1"
+          OUTPUT_DIR: ${{ runner.temp }}/spdx-dense
+        run: |
+          mkdir -p "$OUTPUT_DIR"
+          uv run licencpp \
+            --project-vcpkg-json tests/fixtures/dense/vcpkg.json \
+            --output "$OUTPUT_DIR/project_spdx_document.spdx.yaml"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spdx-document-dense
+          path: ${{ runner.temp }}/spdx-dense/project_spdx_document.spdx.yaml
+          if-no-files-found: error
 
   ort:
+    name: ort (${{ matrix.ort }})
     needs: integration
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The current release and an older one that is still in use.
+        ort: ["100.0.0", "96.0.0"]
+    env:
+      ORT_VERSION: ${{ matrix.ort }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,7 +163,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: ort-output
+          name: ort-output-${{ matrix.ort }}
           path: ort-output/
           if-no-files-found: ignore
       - name: Assert the expected packages
@@ -158,6 +182,36 @@ jobs:
           for name, version in {"fmt": "11.0.2#1", "zlib": "1.2.13"}.items():
               assert packages.get(name) == version, f"{name}: expected {version}, got {packages.get(name)}"
           print("ok")
+          PY
+      # ORT walks every path of the relationships. With every edge of a dense graph
+      # that takes hours; the default (tree) document must be analyzed in minutes.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spdx-document-dense
+          path: ort-dense-input
+      - name: ort analyze (dense graph, time-boxed)
+        timeout-minutes: 10
+        run: |
+          cp tests/fixtures/dense/vcpkg.json ort-dense-input/
+          mkdir -p ort-dense-output
+          chmod -R a+rwX ort-dense-input ort-dense-output
+          docker run --rm \
+            --volume "$PWD/ort-dense-input:/project" \
+            --volume "$PWD/ort-dense-output:/output" \
+            "ghcr.io/oss-review-toolkit/ort:${ORT_VERSION}" \
+            analyze --input-dir /project --output-dir /output --output-formats JSON
+      - name: Assert the dense result
+        run: |
+          python3 - <<'PY'
+          import json
+
+          result = json.load(open("ort-dense-output/analyzer-result.json"))["analyzer"]["result"]
+          projects = {p["id"].split(":", 3)[2] for p in result["projects"]}
+          names = {p["id"].split(":", 3)[2] for p in result["packages"]}
+          print(len(names), "packages")
+          assert "dense-app" in projects, f"project dense-app missing: {sorted(projects)}"
+          assert len(names) > 100, f"only {len(names)} packages"
+          assert {"boost", "boost-geometry", "boost-graph"} <= names, sorted(names)[:20]
           PY
 
   binary:

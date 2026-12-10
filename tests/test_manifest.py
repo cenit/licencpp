@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from licencpp.manifest import ManifestError, load_project
+from licencpp.manifest import ManifestError, direct_dependency_names, load_project
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -77,3 +77,49 @@ def test_non_utf8_manifest_is_a_manifest_error(tmp_path):
     path.write_bytes('{"name": "caf\u00e9"}'.encode("utf-16"))
     with pytest.raises(ManifestError, match="UTF-8"):
         load_project(path)
+
+
+FEATURED = {
+    "name": "app",
+    "dependencies": [
+        "fmt",
+        {"name": "curl", "features": ["ssl"]},
+        {"name": "dbus", "platform": "linux"},
+    ],
+    "default-features": ["pdf", {"name": "gui", "platform": "windows"}],
+    "features": {
+        "pdf": {
+            "description": "x",
+            "dependencies": ["poppler", {"name": "app", "features": ["fonts"]}],
+        },
+        "fonts": {"description": "x", "dependencies": ["freetype"]},
+        "gui": {"description": "x", "dependencies": ["qtbase"]},
+        "cuda": {"description": "x", "dependencies": ["cudnn"]},
+    },
+}
+
+
+def test_direct_names_from_dependencies_and_default_features(tmp_path):
+    names = direct_dependency_names(write(tmp_path, FEATURED))
+    assert names == {"fmt", "curl", "dbus", "poppler", "freetype", "qtbase"}
+
+
+def test_direct_names_include_requested_features(tmp_path):
+    names = direct_dependency_names(write(tmp_path, FEATURED), ["cuda", "unknown"])
+    assert "cudnn" in names
+    assert "app" not in names
+
+
+def test_direct_names_of_a_plain_manifest(tmp_path):
+    assert direct_dependency_names(write(tmp_path, {"name": "x"})) == frozenset()
+    assert direct_dependency_names(FIXTURES / "manifest" / "vcpkg.json") == {
+        "fmt",
+        "ffmpeg",
+        "protobuf",
+        "curl",
+    }
+
+
+def test_direct_names_missing_manifest(tmp_path):
+    with pytest.raises(ManifestError):
+        direct_dependency_names(tmp_path / "nope" / "vcpkg.json")

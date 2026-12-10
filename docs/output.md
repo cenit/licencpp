@@ -98,7 +98,8 @@ A port:
   licenseConcluded: NOASSERTION
   licenseDeclared: BSD-3-Clause AND ISC AND curl
   copyrightText: NOASSERTION
-  comment: 'vcpkg port; triplets: x64-windows; features: schannel, ssl, sspi'
+  comment: 'vcpkg port; triplets: x64-windows; features: schannel, ssl, sspi; direct
+    dependency'
   packageFileName: vcpkg-ports/curl
 ```
 
@@ -156,7 +157,7 @@ the summary on stderr. In the installed mode an empty licence, `NOASSERTION` and
   copyrightText: NOASSERTION
   licenseComments: 'the port declares "license": null (not expressible as an SPDX
     expression; see the port''s copyright file)'
-  comment: 'vcpkg port; triplets: x64-windows; features: gpl, x264'
+  comment: 'vcpkg port; triplets: x64-windows; features: gpl, x264; direct dependency'
   packageFileName: vcpkg-ports/ffmpeg
 ```
 
@@ -170,7 +171,12 @@ The `comment` of a port is a `;`-separated list:
 - `vcpkg port`, always;
 - `triplets: ` the triplets the port was resolved for, sorted;
 - `features: ` the enabled features, sorted, without `core`, only when there are some;
-- `host-only (build-time tool)`, when the port is needed only on the host.
+- `host-only (build-time tool)`, when the port is needed only on the host;
+- `direct dependency`, when the project itself asks for the port (see
+  [Relationships](#relationships));
+- `required by: ` every port in the document that depends on this one, sorted, only
+  when there are some. This list is complete in every `--graph` mode, so the comment
+  holds the whole dependency graph even when the relationships do not.
 
 ### Host-only ports
 
@@ -213,7 +219,9 @@ of from vcpkg:
   features and no dependency edges (and the check for missing ports above is skipped).
   A UTF-8 byte order mark at the start of `status` or of a `vcpkg.spdx.json` is
   ignored.
-- A port is a direct dependency of the project when no other port depends on it.
+- A port is a direct dependency of the project when no other port depends on it, or
+  when the manifest lists it (its own dependencies and those of its default
+  features).
 - The triplets of every port are the one given.
 
 The project's own fields still come from the manifest.
@@ -223,13 +231,34 @@ The project's own fields still come from the manifest.
 All relationships are `DEPENDS_ON`, except the first.
 
 1. `SPDXRef-DOCUMENT` `DESCRIBES` the project.
-2. The project `DEPENDS_ON` each direct dependency, that is each port at depth 0 in
-   vcpkg's output (including a direct host-only one).
-3. Each port `DEPENDS_ON` each port it depends on, as vcpkg reports it. Edges to
-   ports that are not in the document (because of `--exclude-host`) are dropped.
+2. The project `DEPENDS_ON` each direct dependency (including a direct host-only
+   one). A port is direct when the manifest lists it, among its own dependencies or
+   those of an enabled feature (the default features and `--project-features`), or
+   when vcpkg reports it at depth 0. The manifest is needed because vcpkg's depth is
+   the longest path to a port: a direct dependency that another port also needs has
+   a depth above 0.
+3. The relationships between ports depend on `--graph`:
+   - `tree` (the default): each port appears once, under the first port that needs
+     it in a breadth-first walk from the direct dependencies. The relationships form
+     a spanning tree of the dependency graph: as many `DEPENDS_ON` as there are
+     ports.
+   - `full`: each port `DEPENDS_ON` each port it depends on, as vcpkg reports it.
+   - `flat`: every port is a direct `DEPENDS_ON` of the project.
+
+   Edges to ports that are not in the document (because of `--exclude-host`) are
+   dropped.
 4. A port that none of the relationships above reaches gets a `DEPENDS_ON` from the
    project, so that every package is connected to the project and a consumer such as
    ORT does not lose it.
+
+Why `tree` is the default: ORT's SPDX-document analyzer expands the relationships as
+a tree and walks every path from the project to every port. On a dense graph the
+number of paths is far larger than the number of edges. A project with 173 ports and
+1224 edges (Boost, CGAL, OpenCV) has 2.1 million paths, and `ort analyze` of the
+`full` document ran for more than two hours without finishing; the `tree` document of
+the same project has 173. In `tree` mode a port that several ports need is shown
+under one of them only; the others are in its `required by:` comment. Use `full` for
+a consumer that reads the relationships as a graph.
 
 ```yaml
 relationships:
