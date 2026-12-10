@@ -17,6 +17,8 @@ class Port:
     host_only: bool
     direct: bool  # a direct dependency of the project
     dependencies: tuple[str, ...]  # sorted port names, self excluded
+    description: str | None = None
+    download_location: str | None = None  # SPDX downloadLocation of the upstream source
 
 
 @dataclass(frozen=True)

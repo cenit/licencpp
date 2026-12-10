@@ -80,9 +80,10 @@ stderr:
 
 - the banner, `licencpp <version>`;
 - the notice for a deprecated option;
-- with `--verbose`, one line per port: name, version and licence;
+- with `--verbose`, one line per port: name, version, licence and source location;
 - a summary: ports in the document, how many of them are host-only, how many have no
-  licence, and where the document was written;
+  licence, how many have no known source location (when there are some), and where
+  the document was written;
 - one line per port with no licence, with the reason;
 - with `--strict` and such ports, a final line saying so;
 - in the installed mode, one warning per port that `vcpkg/status` lists as installed
@@ -120,7 +121,7 @@ licencpp --verbose
 ```
 
 ```text
-licencpp 1.0.0rc2
+licencpp 1.0.0rc3
   abseil 20250127.1#1: Apache-2.0
   curl 8.14.0: BSD-3-Clause AND ISC AND curl
   ffmpeg 7.1.1#2: no license
@@ -157,7 +158,7 @@ echo $?
 ```
 
 ```text
-licencpp 1.0.0rc2
+licencpp 1.0.0rc3
 6 ports in the document, 10 host-only, 1 with no license; written to project_spdx_document.spdx.yaml
   ffmpeg 7.1.1#2: the port declares "license": null (not expressible as an SPDX expression; see the port's copyright file)
 licencpp: --strict: 1 port(s) have no license
@@ -174,7 +175,7 @@ licencpp --from-installed /path/to/build/vcpkg_installed --triplet x64-windows -
 ```
 
 ```text
-licencpp 1.0.0rc2
+licencpp 1.0.0rc3
   benchmark 1.9.4: Apache-2.0
   gtest 1.17.0#1: BSD-3-Clause
   libwebp 1.6.0#2: BSD-3-Clause

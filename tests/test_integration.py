@@ -33,4 +33,8 @@ def test_real_vcpkg_run(tmp_path: Path, capsys):
     versions = {p.name: p.version for p in doc.packages}
     assert versions["fmt"] == "11.0.2#1"
     assert versions["zlib"] == "1.2.13"
+    fmt = next(p for p in doc.packages if p.name == "fmt")
+    # the recipe of the baseline's fmt, not the checkout's
+    assert str(fmt.download_location) == "git+https://github.com/fmtlib/fmt.git@11.0.2"
+    assert "formatting library" in fmt.description
     assert sorted(p.name for p in project.iterdir()) == ["out.spdx.yaml", "vcpkg.json"]

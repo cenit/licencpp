@@ -37,10 +37,9 @@ namespace only.
 
 ## Package fields
 
-The project and every port are packages with these fields. `downloadLocation`,
-`licenseConcluded` and `copyrightText` are always `NOASSERTION`: licencpp does not know
-where the source came from, does not conclude a licence, and does not read copyright
-notices. `filesAnalyzed` is always `false`.
+The project and every port are packages with these fields. `licenseConcluded` and
+`copyrightText` are always `NOASSERTION`: licencpp does not conclude a licence and does
+not read copyright notices. `filesAnalyzed` is always `false`.
 
 | Field | Project | Port |
 |---|---|---|
@@ -49,23 +48,25 @@ notices. `filesAnalyzed` is always `false`.
 | `versionInfo` | From the manifest: the first of `version`, `version-semver`, `version-date`, `version-string`, with `#<port-version>` appended when `port-version` is above 0. Left out when the manifest has none. | The version vcpkg resolved (see below). Left out when unknown. |
 | `homepage` | The manifest's `homepage`. Left out when absent. | The port's `homepage`. Left out when absent. |
 | `licenseDeclared` | The manifest's `license`, or `NOASSERTION`. | The port's licence expression, or `NOASSERTION`. See [Licences](#licences). |
-| `description` | The manifest's `description` (a list is joined with spaces). Left out when absent. | Not written. |
+| `downloadLocation` | `NOASSERTION` | Where the port takes its sources from, see [Sources and descriptions](#sources-and-descriptions); `NOASSERTION` when not known. |
+| `description` | The manifest's `description` (a list is joined with spaces). Left out when absent. | The port's `description`, see [Sources and descriptions](#sources-and-descriptions). Left out when not known. |
 | `primaryPackagePurpose` | `APPLICATION` | Not written. |
-| `packageFileName` | `.` | `vcpkg-ports/<name>` |
+| `packageFileName` | `.` | `/.licencpp/vcpkg-ports/<name>` |
 | `licenseComments` | Not written. | Why `licenseDeclared` is `NOASSERTION`, when it is. |
 | `comment` | Not written. | Triplets, features and host-only flag, see [Ports](#ports). |
 
 ORT's SPDX-document analyzer takes as the project the one package whose
 `packageFileName` is empty or `.`. The project therefore says `.`, and every port says
-`vcpkg-ports/<name>`, a stable value that is neither empty nor `.`: without it ORT
-would see several candidates, give up, and fall back to the first package.
+`/.licencpp/vcpkg-ports/<name>`, which is neither: without it ORT would see several
+candidates, give up, and fall back to the first package.
 
-ORT does treat the value as a path: it resolves it against the document's directory
-and, when that directory is inside a Git working tree, records the project's
-repository and revision, with the path `vcpkg-ports/<name>`, as the port's VCS
-location. This does not affect `ort analyze` or the licence data, but it is not the
-port's real provenance: add an ORT curation for a port before you scan or download
-its sources with ORT.
+ORT also treats a package's `packageFileName` as a path, resolved against the
+document's directory, and takes the package's VCS from the Git working tree that holds
+that path before it looks at `downloadLocation`. A relative path is inside the analysed
+repository, so every port got that repository as its source (1.0.0rc1 and rc2 wrote
+`vcpkg-ports/<name>`). The rooted path `/.licencpp/vcpkg-ports/<name>` is in no working
+tree, so ORT takes the VCS from `downloadLocation`: the port's real repository and
+revision. The path does not exist and is never read.
 
 Characters other than letters, digits, `.` and `-` in a name become `-` in the SPDXID.
 If two names then give the same SPDXID, the later ones get a `-2`, `-3`, and so on, so
@@ -92,16 +93,65 @@ A port:
 - SPDXID: SPDXRef-Package-curl
   name: curl
   versionInfo: 8.14.0
-  downloadLocation: NOASSERTION
+  downloadLocation: git+https://github.com/curl/curl.git
   homepage: https://curl.se/
   filesAnalyzed: false
   licenseConcluded: NOASSERTION
   licenseDeclared: BSD-3-Clause AND ISC AND curl
   copyrightText: NOASSERTION
+  description: A library for transferring data with URLs
   comment: 'vcpkg port; triplets: x64-windows; features: schannel, ssl, sspi; direct
     dependency'
-  packageFileName: vcpkg-ports/curl
+  packageFileName: /.licencpp/vcpkg-ports/curl
 ```
+
+### Sources and descriptions
+
+vcpkg's `depend-info` output has neither. Both are in the port's recipe, its
+`vcpkg.json` and `portfile.cmake`, which licencpp reads at the version vcpkg resolved.
+
+In the manifest mode the recipe is looked up where vcpkg takes it from:
+
+1. an overlay port (`--overlay-ports`, `VCPKG_OVERLAY_PORTS`, or the `overlay-ports`
+   of the vcpkg configuration);
+2. otherwise the registry that the vcpkg configuration (`vcpkg-configuration.json`, or
+   the `vcpkg-configuration` of `vcpkg.json`) assigns the port to, the most specific
+   `packages` entry winning, else the default registry, else the builtin one. In that
+   registry's versions database licencpp finds the entry of the resolved version and
+   reads the recipe from it:
+   - the builtin registry, and a Git registry whose repository is
+     `https://github.com/microsoft/vcpkg`, from the vcpkg checkout (the one of the
+     vcpkg executable, else `VCPKG_ROOT`);
+   - another Git registry from vcpkg's registry cache (`X_VCPKG_REGISTRIES_CACHE`,
+     else the platform default), which vcpkg filled while resolving;
+   - a filesystem registry from its directory.
+
+A recipe is used only when its own name and version are the resolved ones. Git objects
+are read with `git cat-file`; without Git, in a shallow clone, or with an empty cache a
+port simply has no recipe, and its description and source location are left out.
+
+The source location is read from the portfile, which is not run:
+
+| Portfile call | `downloadLocation` |
+|---|---|
+| `vcpkg_from_github(REPO o/r REF x)` | `git+https://github.com/o/r.git@x` (`GITHUB_HOST` honoured) |
+| `vcpkg_from_gitlab(GITLAB_URL u REPO g/p REF x)` | `git+u/g/p.git@x` |
+| `vcpkg_from_bitbucket(REPO o/r REF x)` | `git+https://bitbucket.org/o/r.git@x` |
+| `vcpkg_from_git(URL u REF x)` | `git+u@x` |
+| `vcpkg_download_distfile(URLS u ...)` | the first URL, only when the portfile has none of the calls above |
+
+`${VERSION}` and simple `set(NAME value)` definitions are resolved; a `REF` that needs
+more is left out (the repository stays), a URL that needs more gives no location.
+When the recipe gives no location and the port's `homepage` is itself a repository on
+github.com, gitlab.com or bitbucket.org, `downloadLocation` is that repository without
+a revision. Ports without sources of their own (vcpkg's helper ports, meta ports such
+as `opencv`) stay `NOASSERTION`. The summary counts them.
+
+In the installed mode both come from the port's `vcpkg.spdx.json`: the `description` of
+the port package, and the `downloadLocation` vcpkg recorded for the first source it
+downloaded (its `SPDXRef-resource-*` packages), for example
+`git+https://github.com/google/googletest@v1.17.0`. That is the exact source that was
+built.
 
 ### Versions
 
@@ -149,17 +199,23 @@ the summary on stderr. In the installed mode an empty licence, `NOASSERTION` and
 - SPDXID: SPDXRef-Package-ffmpeg
   name: ffmpeg
   versionInfo: 7.1.1#2
-  downloadLocation: NOASSERTION
+  downloadLocation: git+https://github.com/ffmpeg/ffmpeg.git@n7.1.1
   homepage: https://ffmpeg.org
   filesAnalyzed: false
   licenseConcluded: NOASSERTION
   licenseDeclared: NOASSERTION
   copyrightText: NOASSERTION
+  description: 'A library to decode, encode, transcode, mux, demux, stream, filter
+    and play pretty much anything that humans and machines have created. ...'
   licenseComments: 'the port declares "license": null (not expressible as an SPDX
     expression; see the port''s copyright file)'
   comment: 'vcpkg port; triplets: x64-windows; features: gpl, x264; direct dependency'
-  packageFileName: vcpkg-ports/ffmpeg
+  packageFileName: /.licencpp/vcpkg-ports/ffmpeg
 ```
+
+(The description is shortened here.) curl has no revision in its `downloadLocation`:
+its portfile builds the tag name from the version with `string(REPLACE ...)`, which
+licencpp does not evaluate.
 
 ## Ports
 

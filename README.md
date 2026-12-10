@@ -81,7 +81,8 @@ licencpp is not published on PyPI yet. Two ways to get it:
   job (evaluator, rules) and your pipeline's.
 - It does not scan source code. The licences are the ones the ports declare.
 - It does not report vulnerabilities.
-- It does not download or fetch anything: `downloadLocation` is `NOASSERTION`.
+- It does not download sources. `downloadLocation` says where each port's sources
+  come from, read from the port's recipe; licencpp does not fetch them.
 
 ## Documentation
 

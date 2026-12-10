@@ -191,3 +191,25 @@ def test_utf8_bom_in_spdx_and_status(tmp_path):
     port = by_name(read_installed(tmp_path, TRIPLET))["a"]
     assert port.version == "7"
     assert port.features == ("f",)
+
+
+def test_fixture_descriptions_and_sources():
+    ports = by_name(read_installed(FIXTURE, TRIPLET))
+    assert ports["gtest"].download_location == "git+https://github.com/google/googletest@v1.17.0"
+    assert ports["libwebp"].download_location == "git+https://github.com/webmproject/libwebp@v1.6.0"
+    assert ports["libwebp"].description == (
+        "WebP codec: library to encode and decode images in WebP format"
+    )
+
+
+def test_source_falls_back_to_a_repository_homepage(tmp_path):
+    write_spdx(tmp_path, "a", [
+        {"SPDXID": "SPDXRef-port", "name": "a", "versionInfo": "1", "homepage": "https://github.com/o/a"},
+        {"SPDXID": "SPDXRef-resource-0", "name": "x", "downloadLocation": "NONE"},
+    ])  # fmt: skip
+    write_spdx(tmp_path, "b", [
+        {"SPDXID": "SPDXRef-port", "name": "b", "versionInfo": "1", "homepage": "https://b.dev"},
+    ])  # fmt: skip
+    ports = by_name(read_installed(tmp_path, TRIPLET))
+    assert ports["a"].download_location == "git+https://github.com/o/a.git"
+    assert ports["b"].download_location is None

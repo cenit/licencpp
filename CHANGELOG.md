@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0rc3] - 2026-12-11
+
+Two gaps of the ORT report found on the first real project.
+
+### Added
+
+- Ports carry a `description` and a `downloadLocation` again, now from the port's
+  recipe at the version vcpkg resolved, not from the ports checkout: the
+  `description` of its `vcpkg.json`, and the upstream source of its `portfile.cmake`
+  (`git+https://github.com/fmtlib/fmt.git@11.0.2`, or an archive URL). In the
+  installed mode both come from vcpkg's own `vcpkg.spdx.json`. See
+  [Sources and descriptions](docs/output.md#sources-and-descriptions).
+- The summary counts the ports with no known source location; `--verbose` shows each
+  port's source.
+
+### Fixed
+
+- ORT gave every port the VCS of the analysed repository. It reads a package's VCS
+  from the Git working tree that holds its `packageFileName` before it looks at
+  `downloadLocation`, and `vcpkg-ports/<name>` is inside the repository. Ports now say
+  `/.licencpp/vcpkg-ports/<name>`, which is in no working tree, so ORT takes their
+  real repository and revision from `downloadLocation`.
+
 ## [1.0.0rc2] - 2026-12-10
 
 Two defects of 1.0.0rc1 found on the first real project, a C++ application with 173
@@ -156,6 +179,7 @@ This is the 1.0.0rc1 rewrite. If you use 0.2.6, read "Changed" first.
 
 - The paths to `vcpkg.json`, the ports and vcpkg itself are given on the command line.
 
+[1.0.0rc3]: https://github.com/cenit/licencpp/compare/v1.0.0rc2...v1.0.0rc3
 [1.0.0rc2]: https://github.com/cenit/licencpp/compare/v1.0.0rc1...v1.0.0rc2
 [1.0.0rc1]: https://github.com/cenit/licencpp/compare/v0.2.6...v1.0.0rc1
 [0.2.6]: https://github.com/cenit/licencpp/compare/v0.2.5...v0.2.6

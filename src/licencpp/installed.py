@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .depend_info import NOTE_NULL_LICENSE, NULL_LICENSE
 from .model import Port
+from .portfile import homepage_location
 
 NO_LICENSE_NOTE = "vcpkg concluded no license for this port"
 _EMPTY_LICENSES = {"", "NOASSERTION", "NONE"}
@@ -55,11 +56,22 @@ def _read_port(directory: Path, triplet: str) -> dict | None:
     license_text = _license(binary) if binary else None
     if license_text is None and port_pkg:
         license_text = _license(port_pkg)
+    # vcpkg records each source it downloaded as a SPDXRef-resource-N package,
+    # e.g. downloadLocation "git+https://github.com/google/googletest@v1.17.0".
+    resources = [
+        str(p.get("downloadLocation", ""))
+        for p in packages
+        if str(p.get("SPDXID", "")).startswith("SPDXRef-resource-")
+    ]
+    source = next((r for r in resources if r and r not in _EMPTY_LICENSES), None)
+    description = (port_pkg or {}).get("description")
     return {
         "name": name or directory.name,
         "version": (port_pkg or {}).get("versionInfo") if port_pkg else None,
         "homepage": (port_pkg or {}).get("homepage") if port_pkg else None,
         "license": license_text,
+        "description": description if isinstance(description, str) and description else None,
+        "download_location": source,
     }
 
 
@@ -168,6 +180,8 @@ def read_installed(
             host_only=False,
             direct=name not in depended_on,
             dependencies=edges[name],
+            description=info["description"],
+            download_location=info["download_location"] or homepage_location(info["homepage"]),
         )
         for name, info in sorted(found.items())
     ]

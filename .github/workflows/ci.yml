@@ -132,8 +132,15 @@ jobs:
         with:
           name: spdx-document
           path: ort-input
-      - name: Add the manifest to the input directory
-        run: cp tests/fixtures/manifest/vcpkg.json ort-input/
+      # A Git working tree, as in a real project: ORT once gave every port the
+      # VCS of the analysed repository instead of the port's own source.
+      - name: Add the manifest and make the input directory a Git repository
+        run: |
+          cp tests/fixtures/manifest/vcpkg.json ort-input/
+          git -C ort-input init -q
+          git -C ort-input remote add origin https://example.invalid/demo/demo-app.git
+          git -C ort-input add -A
+          git -C ort-input -c user.name=ci -c user.email=ci@example.invalid commit -q -m input
       - name: ort analyze
         run: |
           # The image runs as a non-root user with another uid than the runner's.
@@ -181,6 +188,18 @@ jobs:
           assert "demo-app" in projects, f"project demo-app missing: {sorted(projects)}"
           for name, version in {"fmt": "11.0.2#1", "zlib": "1.2.13"}.items():
               assert packages.get(name) == version, f"{name}: expected {version}, got {packages.get(name)}"
+
+          # Every port has its own source, never the analysed repository.
+          by_name = {p["id"].split(":", 3)[2]: p for p in result["packages"]}
+          for package in result["packages"]:
+              url = (package.get("vcs_processed") or package.get("vcs") or {}).get("url", "")
+              assert "example.invalid" not in url, f"{package['id']} has the project's VCS: {url}"
+          fmt = by_name["fmt"]
+          fmt_vcs = fmt.get("vcs_processed") or fmt["vcs"]
+          print("fmt:", fmt_vcs, "|", fmt.get("description"))
+          assert "github.com/fmtlib/fmt" in fmt_vcs["url"], fmt_vcs
+          assert fmt_vcs["revision"] == "11.0.2", fmt_vcs
+          assert "formatting library" in fmt.get("description", ""), fmt
           print("ok")
           PY
       # ORT walks every path of the relationships. With every edge of a dense graph

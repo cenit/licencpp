@@ -500,3 +500,20 @@ def test_without_the_manifest_entry_zlib_is_not_direct(project, launcher):
     zlib = next(p for p in doc["packages"] if p["name"] == "zlib")
     assert "direct dependency" not in zlib["comment"]
     assert ("SPDXRef-Package-curl", "SPDXRef-Package-zlib") in depends_on(doc)
+
+
+def test_source_falls_back_to_the_homepage_without_a_vcpkg_root(project, launcher):
+    # The fake vcpkg has no .vcpkg-root and VCPKG_ROOT is unset: no recipe can be read.
+    assert run(project, launcher) == 0
+    doc = load_output(Path("project_spdx_document.spdx.yaml"))
+    curl = next(p for p in doc["packages"] if p["name"] == "curl")
+    ffmpeg = next(p for p in doc["packages"] if p["name"] == "ffmpeg")
+    assert curl["downloadLocation"] == "NOASSERTION"  # homepage https://curl.se/ is no repository
+    assert ffmpeg["downloadLocation"] == "NOASSERTION"
+    fmt = next(p for p in doc["packages"] if p["name"] == "fmt")
+    assert fmt["downloadLocation"] == "git+https://github.com/fmtlib/fmt.git"
+
+
+def test_summary_counts_ports_without_a_source(project, launcher, capsys):
+    assert run(project, launcher) == 0
+    assert "with no known source location" in capsys.readouterr().err
