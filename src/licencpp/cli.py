@@ -7,7 +7,7 @@ import os
 import sys
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NoReturn
@@ -15,9 +15,9 @@ from typing import NoReturn
 from . import __version__
 from .depend_info import DependInfoError, parse_depend_info
 from .installed import InstalledTreeError, read_installed
-from .manifest import ManifestError, load_project
+from .manifest import ManifestError, direct_dependency_names, load_project
 from .model import Port
-from .spdx import build_document, write_document
+from .spdx import GRAPH_MODES, build_document, write_document
 from .vcpkg import VcpkgError, find_vcpkg, run_depend_info
 
 EXIT_OK = 0
@@ -96,6 +96,17 @@ def build_parser() -> argparse.ArgumentParser:
         default="project_spdx_document.spdx.yaml",
         metavar="PATH",
         help="SPDX document to write (default: %(default)s)",
+    )
+    _add(
+        parser,
+        "graph",
+        choices=GRAPH_MODES,
+        default="tree",
+        help="dependency relationships to write: tree (default; each port once, under "
+        "the first port that needs it), full (every edge; a consumer that expands the "
+        "graph as a tree, as ORT does, can take hours on a dense graph) or flat (every "
+        "port under the project). The full list of dependants is in each package's "
+        "comment in every mode",
     )
     _add(
         parser,
@@ -182,16 +193,24 @@ def check_installed_options(parser: argparse.ArgumentParser, args: argparse.Name
             parser.error(f"{flag} cannot be used with --from-installed: vcpkg is not run")
 
 
+def mark_direct(ports: Sequence[Port], names: frozenset[str]) -> list[Port]:
+    """Also flag as direct the ports the manifest itself lists."""
+    return [replace(p, direct=True) if p.name in names and not p.direct else p for p in ports]
+
+
 def run_installed(args: argparse.Namespace) -> RunResult:
-    project = load_project(Path(args.project_vcpkg_json))
+    manifest = Path(args.project_vcpkg_json)
+    project = load_project(manifest)
     missing: list[str] = []
     ports = read_installed(Path(args.from_installed), args.triplet, missing)
+    ports = mark_direct(ports, direct_dependency_names(manifest))
     document = build_document(
         project,
         ports,
         created=datetime.now(timezone.utc),
         namespace_uuid=str(uuid.uuid4()),
         tool_version=__version__,
+        graph=args.graph,
     )
     write_document(document, Path(args.output))
     return RunResult(ports, [p for p in ports if not p.license], 0, missing)
@@ -214,7 +233,10 @@ def run(args: argparse.Namespace) -> RunResult:
     )
 
     text = run_depend_info(vcpkg, manifest_dir, fmt="json", **common)
-    ports = parse_depend_info(text)
+    # vcpkg's depth is 0 only for a direct dependency nothing else needs.
+    ports = mark_direct(
+        parse_depend_info(text), direct_dependency_names(manifest, common["features"])
+    )
     host_only = sum(1 for p in ports if p.host_only)
     if args.exclude_host:
         ports = [p for p in ports if not p.host_only]
@@ -225,6 +247,7 @@ def run(args: argparse.Namespace) -> RunResult:
         created=datetime.now(timezone.utc),
         namespace_uuid=str(uuid.uuid4()),
         tool_version=__version__,
+        graph=args.graph,
     )
     write_document(document, Path(args.output))
 

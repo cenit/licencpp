@@ -18,6 +18,8 @@ NOASSERTION = "NOASSERTION"
 _UNSAFE = re.compile(r"[^A-Za-z0-9.-]")
 _LICENSE_REF = re.compile(r"LicenseRef-[A-Za-z0-9.-]+")
 LICENSE_REF_TEXT = "Defined by the vcpkg port; see the port's copyright file."
+# How the dependency relationships are written; see docs/output.md.
+GRAPH_MODES = ("tree", "full", "flat")
 
 
 def _spdx_ids(names: Sequence[str]) -> list[str]:
@@ -51,13 +53,54 @@ def _package(
     return pkg
 
 
-def _port_comment(port: Port) -> str:
+def _port_comment(port: Port, required_by: Sequence[str]) -> str:
     parts = ["vcpkg port", f"triplets: {', '.join(port.triplets)}"]
     if port.features:
         parts.append(f"features: {', '.join(port.features)}")
     if port.host_only:
         parts.append("host-only (build-time tool)")
+    if port.direct:
+        parts.append("direct dependency")
+    if required_by:
+        parts.append(f"required by: {', '.join(required_by)}")
     return "; ".join(parts)
+
+
+def _edges(ports: Sequence[Port], graph: str) -> list[tuple[str | None, str]]:
+    """The DEPENDS_ON edges as (dependant, dependency); None stands for the project.
+
+    full: every edge vcpkg reports. A consumer that expands the graph as a tree
+    (ORT's SPDX document analyzer does) then visits every path, which takes hours
+    on a dense graph such as Boost's.
+    tree: each port once, under the first port that needs it in a breadth-first
+    walk from the direct dependencies, so the edges form a spanning tree.
+    flat: every port directly under the project.
+    """
+    names = {p.name for p in ports}
+    if graph == "flat":
+        return [(None, p.name) for p in ports]
+
+    edges: list[tuple[str | None, str]] = [(None, p.name) for p in ports if p.direct]
+    reached = {dst for _, dst in edges}
+    if graph == "full":
+        for port in ports:
+            for dep in port.dependencies:
+                if dep in names:
+                    edges.append((port.name, dep))
+                    reached.add(dep)
+    else:
+        by_name = {p.name: p for p in ports}
+        queue = [dst for _, dst in edges]
+        for name in queue:  # grows while it is walked
+            for dep in by_name[name].dependencies:
+                if dep in names and dep not in reached:
+                    edges.append((name, dep))
+                    reached.add(dep)
+                    queue.append(dep)
+        # A port only reachable from an unreached port (a cycle with no direct
+        # entry) goes under the project like any other orphan, below.
+    edges.extend((None, p.name) for p in ports if p.name not in reached)
+    return edges
 
 
 def _extracted_licensing_infos(packages: Sequence[dict[str, Any]]) -> list[dict[str, str]]:
@@ -83,7 +126,10 @@ def build_document(
     created: datetime,
     namespace_uuid: str,
     tool_version: str,
+    graph: str = "tree",
 ) -> dict[str, Any]:
+    if graph not in GRAPH_MODES:
+        raise ValueError(f"graph must be one of {', '.join(GRAPH_MODES)}, not {graph!r}")
     ids = _spdx_ids([project.name, *(p.name for p in ports)])
     project_id, port_ids = ids[0], dict(zip((p.name for p in ports), ids[1:], strict=True))
 
@@ -97,11 +143,17 @@ def build_document(
     project_pkg["packageFileName"] = "."
     packages = [project_pkg]
 
+    required_by: dict[str, list[str]] = {}
+    for port in ports:
+        for dep in port.dependencies:
+            if dep in port_ids:
+                required_by.setdefault(dep, []).append(port.name)
+
     for port in ports:
         pkg = _package(port_ids[port.name], port.name, port.version, port.homepage, port.license)
         if port.license_note:
             pkg["licenseComments"] = port.license_note
-        pkg["comment"] = _port_comment(port)
+        pkg["comment"] = _port_comment(port, sorted(required_by.get(port.name, [])))
         # not empty and not ".", so that only the project package matches ORT's rule
         pkg["packageFileName"] = f"vcpkg-ports/{port.name}"
         packages.append(pkg)
@@ -116,19 +168,8 @@ def build_document(
             "relatedSpdxElement": project_id,
         }
     ]
-    reached: set[str] = set()
-    for port in ports:
-        if port.direct:
-            relationships.append(depends(project_id, port_ids[port.name]))
-            reached.add(port.name)
-    for port in ports:
-        for dep in port.dependencies:
-            if dep in port_ids:
-                relationships.append(depends(port_ids[port.name], port_ids[dep]))
-                reached.add(dep)
-    for port in ports:
-        if port.name not in reached:
-            relationships.append(depends(project_id, port_ids[port.name]))
+    for src, dst in _edges(ports, graph):
+        relationships.append(depends(port_ids[src] if src else project_id, port_ids[dst]))
 
     namespace_name = quote(project.name, safe="")
     created_utc = created.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

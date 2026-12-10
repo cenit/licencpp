@@ -26,3 +26,10 @@ from a local vcpkg installed tree (vcpkg-tool 2026-10-29):
 - `vcpkg/status`: the paragraphs of those five ports for `x64-windows`, verbatim
   (`benchmark` and `gtest` depend on the two `vcpkg-cmake*` ports; `libwebp` lists itself in
   `Depends` and has four `Feature` paragraphs; `gtest` has a port version).
+
+## dense
+
+`dense/vcpkg.json` is a hand-written manifest that depends on all of Boost (about 150
+ports, each depending on many others). It is not recorded output: the CI runs licencpp
+on it with a real vcpkg and gives the document to ORT with a time limit, because ORT
+walks every path of the relationships it is given.
