@@ -17,6 +17,8 @@ from .depend_info import DependInfoError, parse_depend_info
 from .installed import InstalledTreeError, read_installed
 from .manifest import ManifestError, direct_dependency_names, load_project
 from .model import Port
+from .portfile import homepage_location
+from .recipes import Recipe, recipe_finder, vcpkg_root_for
 from .spdx import GRAPH_MODES, build_document, write_document
 from .vcpkg import VcpkgError, find_vcpkg, run_depend_info
 
@@ -193,6 +195,21 @@ def check_installed_options(parser: argparse.ArgumentParser, args: argparse.Name
             parser.error(f"{flag} cannot be used with --from-installed: vcpkg is not run")
 
 
+def _warning(text: str) -> None:
+    _err(f"licencpp: warning: {text}")
+
+
+def add_recipe(port: Port, recipe: Recipe | None) -> Port:
+    """Description and source location from the port's recipe, else from its homepage."""
+    description = recipe.description if recipe else None
+    location = recipe.download_location if recipe else None
+    return replace(
+        port,
+        description=description or port.description,
+        download_location=location or port.download_location or homepage_location(port.homepage),
+    )
+
+
 def mark_direct(ports: Sequence[Port], names: frozenset[str]) -> list[Port]:
     """Also flag as direct the ports the manifest itself lists."""
     return [replace(p, direct=True) if p.name in names and not p.direct else p for p in ports]
@@ -237,6 +254,9 @@ def run(args: argparse.Namespace) -> RunResult:
     ports = mark_direct(
         parse_depend_info(text), direct_dependency_names(manifest, common["features"])
     )
+    root = vcpkg_root_for(vcpkg)
+    with recipe_finder(manifest, root, common["overlay_ports"], warn=_warning) as finder:
+        ports = [add_recipe(port, finder.find(port.name, port.version)) for port in ports]
     host_only = sum(1 for p in ports if p.host_only)
     if args.exclude_host:
         ports = [p for p in ports if not p.host_only]
@@ -262,13 +282,20 @@ def run(args: argparse.Namespace) -> RunResult:
 
 
 def print_summary(args: argparse.Namespace, result: RunResult) -> None:
+    unsourced = sum(1 for p in result.ports if not p.download_location)
+    undescribed = sum(1 for p in result.ports if not p.description)
     if args.verbose:
         for port in result.ports:
-            _err(f"  {port.name} {port.version or '?'}: {port.license or 'no license'}")
+            _err(
+                f"  {port.name} {port.version or '?'}: {port.license or 'no license'}; "
+                f"source {port.download_location or 'unknown'}"
+            )
     _err(
         f"{len(result.ports)} ports in the document, {result.host_only} host-only, "
         f"{len(result.unlicensed)} with no license"
         + (f", {len(result.missing)} with no vcpkg.spdx.json" if result.missing else "")
+        + (f", {unsourced} with no known source location" if unsourced else "")
+        + (f", {undescribed} with no description" if undescribed else "")
         + f"; written to {args.output}"
     )
     for port in result.unlicensed:

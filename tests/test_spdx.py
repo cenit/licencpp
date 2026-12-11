@@ -219,7 +219,7 @@ def test_spdx_tools_validates(native, tmp_path, suffix):
 def test_project_package_file_name_marks_the_project(native):
     assert native["packages"][0]["packageFileName"] == "."
     for pkg in native["packages"][1:]:
-        assert pkg["packageFileName"] == f"vcpkg-ports/{pkg['name']}"
+        assert pkg["packageFileName"] == f"/.licencpp/vcpkg-ports/{pkg['name']}"
 
 
 def test_only_the_project_has_an_empty_or_dot_file_name():
@@ -364,4 +364,32 @@ def test_tree_graph_attaches_a_cycle_without_entry_to_the_project():
 def test_every_graph_mode_validates(tmp_path, graph):
     path = tmp_path / "out.json"
     write_document(build(PROJECT, DIAMOND, graph=graph), path)
+    assert validate_full_spdx_document(parse_file(str(path))) == []
+
+
+def test_port_description_and_download_location():
+    ports = [
+        make_port(
+            "a", direct=True, description="A library", download_location="git+https://x/a.git@v1"
+        ),
+        make_port("b", direct=True),
+    ]
+    doc = build(PROJECT, ports)
+    assert package(doc, "a")["description"] == "A library"
+    assert package(doc, "a")["downloadLocation"] == "git+https://x/a.git@v1"
+    assert "description" not in package(doc, "b")
+    assert package(doc, "b")["downloadLocation"] == "NOASSERTION"
+
+
+@pytest.mark.parametrize("suffix", [".json", ".yaml"])
+def test_sources_and_descriptions_validate(tmp_path, suffix):
+    ports = [
+        make_port(
+            "a", direct=True, description="A", download_location="git+https://x.org/a.git@v1"
+        ),
+        make_port("b", direct=True, download_location="https://x.org/b-1.0.tar.xz"),
+        make_port("c", direct=True, download_location="git+https://x.org/c.git"),
+    ]
+    path = tmp_path / f"out{suffix}"
+    write_document(build(PROJECT, ports), path)
     assert validate_full_spdx_document(parse_file(str(path))) == []

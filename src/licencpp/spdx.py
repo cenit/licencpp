@@ -18,6 +18,11 @@ NOASSERTION = "NOASSERTION"
 _UNSAFE = re.compile(r"[^A-Za-z0-9.-]")
 _LICENSE_REF = re.compile(r"LicenseRef-[A-Za-z0-9.-]+")
 LICENSE_REF_TEXT = "Defined by the vcpkg port; see the port's copyright file."
+# Where a port "is", for packageFileName: a rooted path that is in no repository.
+# ORT reads a package's VCS from the working tree that holds its packageFileName,
+# so a path inside the analysed repository gave every port that repository's VCS.
+# Outside any working tree ORT falls back to downloadLocation, the real source.
+PORT_FILE_ROOT = "/.licencpp/vcpkg-ports/"
 # How the dependency relationships are written; see docs/output.md.
 GRAPH_MODES = ("tree", "full", "flat")
 
@@ -38,12 +43,17 @@ def _spdx_ids(names: Sequence[str]) -> list[str]:
 
 
 def _package(
-    spdx_id: str, name: str, version: str | None, homepage: str | None, license_: str | None
+    spdx_id: str,
+    name: str,
+    version: str | None,
+    homepage: str | None,
+    license_: str | None,
+    download_location: str | None = None,
 ) -> dict[str, Any]:
     pkg: dict[str, Any] = {"SPDXID": spdx_id, "name": name}
     if version is not None:
         pkg["versionInfo"] = version
-    pkg["downloadLocation"] = NOASSERTION
+    pkg["downloadLocation"] = download_location or NOASSERTION
     if homepage is not None:
         pkg["homepage"] = homepage
     pkg["filesAnalyzed"] = False
@@ -150,12 +160,22 @@ def build_document(
                 required_by.setdefault(dep, []).append(port.name)
 
     for port in ports:
-        pkg = _package(port_ids[port.name], port.name, port.version, port.homepage, port.license)
+        pkg = _package(
+            port_ids[port.name],
+            port.name,
+            port.version,
+            port.homepage,
+            port.license,
+            port.download_location,
+        )
+        if port.description:
+            pkg["description"] = port.description
         if port.license_note:
             pkg["licenseComments"] = port.license_note
         pkg["comment"] = _port_comment(port, sorted(required_by.get(port.name, [])))
-        # not empty and not ".", so that only the project package matches ORT's rule
-        pkg["packageFileName"] = f"vcpkg-ports/{port.name}"
+        # not empty and not ".", so that only the project package matches ORT's
+        # project rule; rooted, so that ORT takes the VCS from downloadLocation
+        pkg["packageFileName"] = f"{PORT_FILE_ROOT}{port.name}"
         packages.append(pkg)
 
     def depends(src: str, dst: str) -> dict[str, str]:
