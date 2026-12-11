@@ -71,9 +71,10 @@ licencpp is not published on PyPI yet. Two ways to get it:
   ```
 
   `python -m licencpp` works as well.
-- As a portable binary (Linux, macOS, Windows) from the
-  [GitHub Releases](https://github.com/cenit/licencpp/releases) page. Only releases
-  from 0.2.x are published so far; they are the old single-script version.
+- As a portable binary (Linux x64 and arm64, macOS, Windows) from the
+  [GitHub Releases](https://github.com/cenit/licencpp/releases) page, each with a
+  `SHA256SUMS` file and a build provenance attestation
+  (`gh attestation verify <asset> --repo cenit/licencpp`).
 
 ## What it does not do
 

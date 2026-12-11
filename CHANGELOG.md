@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-11
+
+The first stable release of the rewrite: the code of 1.0.0rc3, unchanged. From this
+release the command line, the exit codes, the default output file and the document
+fields listed in [docs/output.md](docs/output.md#stability) follow semantic
+versioning. A 0.2.6 user reads the "Changed" section of 1.0.0rc1 first.
+
+In short, since 0.2.6: versions, licences and dependencies are the ones vcpkg
+resolves (`vcpkg depend-info --format=json`, vcpkg-tool 2026-10-29 or later); every
+port carries its features, its dependants, its description and its upstream source;
+the relationships are a spanning tree ORT analyses in seconds; `--strict` and the
+summary name the ports without a licence; `--from-installed` describes an installed
+tree; the document is valid SPDX 2.3.
+
 ## [1.0.0rc3] - 2026-12-11
 
 Two gaps of the ORT report found on the first real project.
@@ -180,6 +194,7 @@ This is the 1.0.0rc1 rewrite. If you use 0.2.6, read "Changed" first.
 
 - The paths to `vcpkg.json`, the ports and vcpkg itself are given on the command line.
 
+[1.0.0]: https://github.com/cenit/licencpp/compare/v1.0.0rc3...v1.0.0
 [1.0.0rc3]: https://github.com/cenit/licencpp/compare/v1.0.0rc2...v1.0.0rc3
 [1.0.0rc2]: https://github.com/cenit/licencpp/compare/v1.0.0rc1...v1.0.0rc2
 [1.0.0rc1]: https://github.com/cenit/licencpp/compare/v0.2.6...v1.0.0rc1

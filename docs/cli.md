@@ -124,7 +124,7 @@ licencpp --verbose
 ```
 
 ```text
-licencpp 1.0.0rc3
+licencpp 1.0.0
   abseil 20250127.1#1: Apache-2.0; source git+https://github.com/abseil/abseil-cpp.git@20250127.1
   curl 8.14.0: BSD-3-Clause AND ISC AND curl; source git+https://github.com/curl/curl.git
   ffmpeg 7.1.1#2: no license; source git+https://github.com/ffmpeg/ffmpeg.git@n7.1.1
@@ -163,7 +163,7 @@ echo $?
 ```
 
 ```text
-licencpp 1.0.0rc3
+licencpp 1.0.0
 6 ports in the document, 10 host-only, 1 with no license; written to project_spdx_document.spdx.yaml
   ffmpeg 7.1.1#2: the port declares "license": null (not expressible as an SPDX expression; see the port's copyright file)
 licencpp: --strict: 1 port(s) have no license
@@ -180,7 +180,7 @@ licencpp --from-installed /path/to/build/vcpkg_installed --triplet x64-windows -
 ```
 
 ```text
-licencpp 1.0.0rc3
+licencpp 1.0.0
   benchmark 1.9.4: Apache-2.0; source git+https://github.com/google/benchmark@v1.9.4
   gtest 1.17.0#1: BSD-3-Clause; source git+https://github.com/google/googletest@v1.17.0
   libwebp 1.6.0#2: BSD-3-Clause; source git+https://github.com/webmproject/libwebp@v1.6.0
